@@ -69,7 +69,7 @@ if (jalur.tepercaya) {
               ns: ambil(ns.answers, TYPE.NS).map((rr) => rr.data),
               serial: ambil(soa.answers, TYPE.SOA)[0]?.data.serial ?? null,
             };
-          } catch { /* udah kecatat di subtest di atas */ }
+          } catch { /* already recorded by the subtest above */ }
         });
       }
     }
