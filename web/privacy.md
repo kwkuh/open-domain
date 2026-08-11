@@ -15,7 +15,7 @@ One line per DNS query, containing:
 | Field | Example | Why |
 |---|---|---|
 | timestamp | `2026-08-01T11:02:26.043Z` | when |
-| client address block | `74.63.19.0/24` | to tell "one source flooding" from "many people using" |
+| client address block | `198.51.100.0/24` | to tell "one source flooding" from "many people using" |
 | queried name | `203.0.113.10.a-i.st` | this is what an abuse report is about |
 | query type | `A` | |
 | result code | `0` | whether it was answered, refused, or blocked |
