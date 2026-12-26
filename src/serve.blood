@@ -98,13 +98,10 @@ pub layer OpenDomainHttp(web_dir: str, cdir: str, now_days: i64): http.App needs
         b.add(http.Method.Get, "/v1/archive", 15u32)?
         b.add(http.Method.Get, "/v1/psl", 16u32)?
         b.add(http.Method.Get, "/v1/cidr", 17u32)?
+        b.add(http.Method.Get, "/v1/catalog", 19u32)?
+        b.add(http.Method.Get, "/v1/run", 20u32)?
         b.add(http.Method.Get, "/", 100u32)?
-        b.add(http.Method.Get, "/index.html", 106u32)?
-        b.add(http.Method.Get, "/styles.css", 101u32)?
-        b.add(http.Method.Get, "/app.js", 102u32)?
-        b.add(http.Method.Get, "/favicon.svg", 103u32)?
-        b.add(http.Method.Get, "/llms.txt", 104u32)?
-        b.add(http.Method.Get, "/robots.txt", 105u32)?
+        b.add(http.Method.Get, "/*path", 101u32)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -112,12 +109,13 @@ pub layer OpenDomainHttp(web_dir: str, cdir: str, now_days: i64): http.App needs
         match rid {
             1u32 => json_ok(HealthResponse {
                 ok: true,
-                version: "0.2.0",
+                version: "0.3.0",
                 engine: "blood-native",
                 endpoints: [
-                    "/v1/dotdb", "/v1/rdap", "/v1/aftermarket", "/v1/site", "/v1/hosting",
-                    "/v1/dns", "/v1/prop", "/v1/mail", "/v1/web", "/v1/audit",
-                    "/v1/reserved", "/v1/twist", "/v1/subs", "/v1/archive", "/v1/psl", "/v1/cidr",
+                    "/v1/catalog", "/v1/run", "/v1/audit", "/v1/dotdb", "/v1/rdap",
+                    "/v1/aftermarket", "/v1/site", "/v1/hosting", "/v1/dns", "/v1/prop",
+                    "/v1/mail", "/v1/web", "/v1/reserved", "/v1/twist", "/v1/subs",
+                    "/v1/archive", "/v1/psl", "/v1/cidr",
                 ],
             })
             2u32 => {
@@ -218,12 +216,22 @@ pub layer OpenDomainHttp(web_dir: str, cdir: str, now_days: i64): http.App needs
                 }
                 json_ok(info)
             }
-            100u32 | 106u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/index.html", req)
-            101u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/styles.css", req)
-            102u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/app.js", req)
-            103u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/favicon.svg", req)
-            104u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/llms.txt", req)
-            105u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/robots.txt", req)
+            19u32 => json_ok(opendomain.ext.catalog())
+            20u32 => {
+                let tool = query_param(req, "tool", "")
+                if tool.len() == 0 { return json_err(400u16, "missing query param ?tool=<id>") }
+                let q = query_param(req, "q", query_param(req, "d", ""))
+                let opt = query_param(req, "opt", "")
+                json_ok(opendomain.ext.run_tool(tool, q, opt, now_days, cdir))
+            }
+            100u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/index.html", req)
+            101u32 => {
+                let pb = req.path()
+                let buf = std.bytes.Bytes.with_capacity(pb.len())
+                buf.push_bytes(pb)
+                let pstr = buf.to_str() catch { std.Malformed { .. } => "/index.html" }
+                http.serve_file(std.path.OsPath.from_str(web_dir), pstr, req)
+            }
             _ => json_err(404u16, "not found")
         }
     }
@@ -231,7 +239,7 @@ pub layer OpenDomainHttp(web_dir: str, cdir: str, now_days: i64): http.App needs
 
 pub fn run_server(port: u16, web_dir: str, now_days: i64) -> u8 needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let cdir = opendomain.rdap.cache_dir()
-    let _ = std.sys.Stdio.write_out("OPEN-DOMAIN v0.2.0 server listening on http://127.0.0.1:$port (web: $web_dir, cache: $cdir)\n") catch { std.sys.IoError { .. } => () }
+    let _ = std.sys.Stdio.write_out("OPEN-DOMAIN v0.3.0 server listening on http://127.0.0.1:$port (web: $web_dir, cache: $cdir)\n") catch { std.sys.IoError { .. } => () }
     provide { OpenDomainHttp(web_dir, cdir, now_days) } {
         http.serve(port) catch {
             std.sys.IoError { .. } => {

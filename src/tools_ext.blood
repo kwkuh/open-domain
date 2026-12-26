@@ -1,0 +1,2272 @@
+namespace opendomain.ext
+
+// Open-Domain Extended Engine: powers the complete 108-tool domain, DNS, RDAP,
+// Email, Web/Security, Hosting/IP/BGP/Subnet, Recon/Takeover, Aftermarket/Valuation,
+// and Offline Parser suite in a single zero-unsafe Blood binary.
+
+@derive(std.Json)
+pub struct ToolCatalogEntry {
+    pub id: str
+    pub category: str
+    pub name: str
+    pub summary: str
+    pub example: str
+    pub requires_key: bool
+    pub offline: bool
+}
+
+@derive(std.Json)
+pub struct ToolCatalogResponse {
+    pub version: str
+    pub total_tools: u64
+    pub zero_key_tools: u64
+    pub exa_layer_tools: u64
+    pub categories: Vec<str>
+    pub tools: Vec<ToolCatalogEntry>
+}
+
+@derive(std.Json)
+pub struct GenericKv {
+    pub key: str
+    pub value: str
+}
+
+@derive(std.Json)
+pub struct ToolRunOutput {
+    pub tool: str
+    pub category: str
+    pub target: str
+    pub status: str
+    pub headline: str
+    pub score: i64
+    pub grade: str
+    pub fields: Vec<GenericKv>
+    pub items: Vec<str>
+    pub warnings: Vec<str>
+    pub elapsed_ms: u64
+}
+
+// =========================================================================
+// 1. COMPLETE 108-TOOL MACHINE-READABLE CATALOG
+// =========================================================================
+
+pub fn catalog() -> ToolCatalogResponse {
+    let tools: Vec<ToolCatalogEntry> = [
+        // 1. Registration, RDAP, WHOIS & Lifecycle (12)
+        ToolCatalogEntry { id: "rdap", category: "Registration", name: "Authoritative RDAP", summary: "Cached IANA RDAP lookup with registrar, dates, EPP, NS & DNSSEC", example: "wafa.st", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "whois", category: "Registration", name: "Anti-Trap WHOIS", summary: "Raw TCP port-43 WHOIS lookup that ignores echoed Domain Name traps", example: "wafa.st", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "check", category: "Registration", name: "Bulk Availability", summary: "Check registration, open status & Spec 5 lock across many domains", example: "santai.ai,wafa.st", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "phase", category: "Registration", name: "8-Phase Lifecycle", summary: "Classify Active, Expiring, Expired, Redemption, Pending Delete, Hold or Open", example: "wafa.st", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "drop", category: "Registration", name: "gTLD Drop Window", summary: "Estimate ICANN gTLD release date window (grace + 30d redemption + 5d delete)", example: "open-domain.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "age", category: "Registration", name: "Domain Age & Expiry", summary: "Exact domain age in days/years and days remaining until expiration", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "registrar", category: "Registration", name: "Registrar Extractor", summary: "Extract sponsoring registrar and registry source from RDAP/WHOIS", example: "open-domain.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "epp", category: "Registration", name: "EPP Lock Decoder", summary: "Normalize camelCase EPP statuses and explain every transfer/delete/hold lock", example: "open-domain.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "reserved", category: "Registration", name: "ICANN Spec 5 Reserved", summary: "Detect ICANN/IANA operational, tagged xx--, 1/2-char & 200+ country locks", example: "indonesia.shop", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "tld", category: "Registration", name: "TLD Registry Info", summary: "Registry operator, RDAP/WHOIS endpoints, IDN/DNSSEC & drop rules", example: "id", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "tld-list", category: "Registration", name: "IANA + PSL TLD Index", summary: "Live count & sample of IANA TLDs (incl. xn--) and Mozilla PSL SLD2 suffixes", example: "ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "rdap-raw", category: "Registration", name: "Raw RDAP JSON", summary: "Fetch raw authoritative RDAP JSON payload straight from the registry", example: "open-domain.com", requires_key: false, offline: false },
+
+        // 2. Cross-TLD, Aftermarket, Valuation & Naming (14)
+        ToolCatalogEntry { id: "dotdb", category: "Aftermarket & Naming", name: "Cross-TLD Matrix", summary: "Calibrated ~2,519-extension IANA + PSL scan with canaries, Spec 5 & hacks", example: "santai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "aftermarket", category: "Aftermarket & Naming", name: "Aftermarket Price Check", summary: "Live USD prices from Afternic (GoDaddy/Dan) & Sedo + 15-market footprints", example: "wafast.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "afternic", category: "Aftermarket & Naming", name: "Afternic Live Feed", summary: "Direct Afternic Buy Now & Min Offer extraction via __NEXT_DATA__", example: "wafast.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "sedo", category: "Aftermarket & Naming", name: "Sedo Live Feed", summary: "Direct Sedo marketplace pricing, auction & make-offer JSON lookup", example: "wafast.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "lander", category: "Aftermarket & Naming", name: "Sales Lander Probe", summary: "Trace HTTP/JS/meta-refresh redirects and extract sanity-checked USD price", example: "wafast.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "parking", category: "Aftermarket & Naming", name: "Parking NS Detector", summary: "Identify 19 known parking & marketplace nameservers and lander text", example: "wafast.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "appraise", category: "Aftermarket & Naming", name: "Domain Quality Scorer", summary: "Heuristic 0-100 domain grade (length, TLD weight, CVCV, pronounceability, clean)", example: "wafa.st", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "hack", category: "Aftermarket & Naming", name: "Domain Hack Finder", summary: "Match keyword endings against real TLDs (santai -> sant.ai, wafast -> wafa.st)", example: "santai", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "brand", category: "Aftermarket & Naming", name: "Brand Name Generator", summary: "Generate startup-grade brandable domain candidates across core TLDs", example: "open domain", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "combos", category: "Aftermarket & Naming", name: "Keyword Combinator", summary: "Generate cross-product keyword + TLD candidate lists for bulk checking", example: "blood,open:ai,dev,sh", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "synonyms", category: "Aftermarket & Naming", name: "Startup Modifier Expander", summary: "Expand a root word with 24 startup prefixes/suffixes (get, try, hq, labs, ops)", example: "domain", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "pronounce", category: "Aftermarket & Naming", name: "CVCV & Phonetic Analyzer", summary: "Analyze vowel ratio, syllable flow, CVCV pattern & radio-test score", example: "santai", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "short-scan", category: "Aftermarket & Naming", name: "Short Pattern Generator", summary: "Generate 3L/4L CVCV pronounceable domain candidates for a TLD", example: "ai", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "drop-score", category: "Aftermarket & Naming", name: "Expired Drop Scorer", summary: "Composite expired-domain score combining Wayback history, spam risk & quality", example: "open-domain.com", requires_key: false, offline: false },
+
+        // 3. DNS Records, Propagation, DNSSEC & Zone Tools (16)
+        ToolCatalogEntry { id: "dns", category: "DNS & Zones", name: "DoH Record Query", summary: "Query A/AAAA/MX/NS/TXT/CNAME/SOA/CAA/SRV/DS/DNSKEY over DoH", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "dns-all", category: "DNS & Zones", name: "Full Zone Snapshot", summary: "Concurrently query A, AAAA, NS, MX, TXT, CNAME, SOA, CAA, DS & HTTPS records", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "prop", category: "DNS & Zones", name: "Global Propagation", summary: "Concurrent 6-resolver propagation with /24 IPv4 & /48 IPv6 pool matching", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "diff", category: "DNS & Zones", name: "Resolver DNS Diff", summary: "Diff A/AAAA/CNAME/MX/NS/TXT/CAA between Cloudflare and Google resolvers", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "dnssec", category: "DNS & Zones", name: "DNSSEC Chain Auditor", summary: "Verify DNSSEC AD flag, DS delegation records and DNSKEY presence", example: "cloudflare.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "soa", category: "DNS & Zones", name: "SOA Record Parser", summary: "Parse primary MNAME, RNAME, serial, refresh, retry, expire & min TTL", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "caa", category: "DNS & Zones", name: "CAA Policy Auditor", summary: "Audit which Certificate Authorities are authorized to issue TLS certs", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "cname-chain", category: "DNS & Zones", name: "CNAME Chain Tracer", summary: "Follow multi-hop CNAME chains up to 8 hops and flag dangling targets", example: "www.github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "srv", category: "DNS & Zones", name: "SRV Service Discovery", summary: "Probe common SRV records (_autodiscover, _caldav, _imaps, _sip, _matrix)", example: "google.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "https-rr", category: "DNS & Zones", name: "HTTPS / SVCB Inspector", summary: "Query TYPE65 HTTPS & TYPE64 SVCB records for HTTP/3 ALPN & ECH keys", example: "cloudflare.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "wildcard", category: "DNS & Zones", name: "Wildcard DNS Canary", summary: "Probe random subdomain canary to detect wildcard A/CNAME catch-all zones", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "ttl", category: "DNS & Zones", name: "TTL Cutover Readiness", summary: "Inspect live A/NS/MX TTLs and warn if high TTLs will slow migration", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "ns-health", category: "DNS & Zones", name: "Nameserver Health", summary: "Check NS count, provider diversity & glue IP reachability", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "zone", category: "DNS & Zones", name: "BIND Zone Validator", summary: "Validate BIND zone syntax, $$ORIGIN, $$TTL, IPv4 octets & apex CNAME rules", example: "sample", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "zone-gen", category: "DNS & Zones", name: "BIND Zone Exporter", summary: "Generate a clean BIND zone file directly from live authoritative records", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "doh-bench", category: "DNS & Zones", name: "DoH Resolver Benchmark", summary: "Measure live response latency across Cloudflare, Google, Quad9, AdGuard, AliDNS & DNS.SB", example: "blood-lang.org", requires_key: false, offline: false },
+
+        // 4. Email Security, Auth & Deliverability (14)
+        ToolCatalogEntry { id: "mail", category: "Email Security", name: "Email A+..F Scorecard", summary: "Complete MX, SPF, DMARC, 10-selector DKIM, MTA-STS, TLS-RPT, BIMI & RBL audit", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "mx", category: "Email Security", name: "MX & Provider Lookup", summary: "Resolve MX records, priorities and identify email host (Google, M365, etc.)", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "spf", category: "Email Security", name: "SPF 10-Lookup Auditor", summary: "Parse SPF TXT record, count RFC 7208 lookups and check -all/~all policy", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "spf-gen", category: "Email Security", name: "SPF Record Generator", summary: "Generate clean RFC 7208 SPF TXT records from include domains", example: "_spf.google.com,spf.cloudflare.net", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "spf-tree", category: "Email Security", name: "Recursive SPF Tree", summary: "Expand nested SPF include: mechanisms to reveal total real DNS lookups", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "dmarc", category: "Email Security", name: "DMARC Policy Auditor", summary: "Parse _dmarc record (p, sp, pct, rua, ruf) and grade enforcement", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "dmarc-gen", category: "Email Security", name: "DMARC Record Generator", summary: "Generate hardened p=reject DMARC TXT record with RUA reporting", example: "dmarc@open-domain.com", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "dkim", category: "Email Security", name: "14-Selector DKIM Probe", summary: "Probe 14 common DKIM selectors (google, selector1, resend, s1, k1, etc.)", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "mta-sts", category: "Email Security", name: "MTA-STS Policy Validator", summary: "Verify _mta-sts TXT record AND live HTTPS /.well-known/mta-sts.txt policy", example: "gmail.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "tls-rpt", category: "Email Security", name: "SMTP TLS-RPT Checker", summary: "Inspect _smtp._tls TXT reporting endpoint for failed TLS handshakes", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "bimi", category: "Email Security", name: "BIMI Brand Logo Audit", summary: "Check default._bimi TXT record for SVG brand logo & VMC certificate URL", example: "cnn.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "dane", category: "Email Security", name: "DANE / TLSA Checker", summary: "Check _25._tcp.<mx> TLSA records for DNSSEC-backed SMTP pinning", example: "proton.me", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "rbl", category: "Email Security", name: "DNSBL / RBL Reputation", summary: "Check Spamhaus DBL/ZEN, SURBL, URIBL, SpamCop, Barracuda & SORBS", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "disposable", category: "Email Security", name: "Burner Email Detector", summary: "Detect disposable/temporary email providers and verify MX deliverability", example: "mailinator.com", requires_key: false, offline: true },
+
+        // 5. Web, HTTP Security, Site Status & Crawlers (14)
+        ToolCatalogEntry { id: "audit", category: "Web & Security", name: "360 Security Audit", summary: "Full A+..F scorecard combining RDAP, DNS, DNSSEC, Mail & Web security", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "web", category: "Web & Security", name: "Web & Headers Inspector", summary: "Redirects, TTFB, 6 security headers, stack, robots/sitemap/llms/security.txt", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "site", category: "Web & Security", name: "Site Status Classifier", summary: "Classify live domains as active, parked, for-sale, or inactive + why", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "headers", category: "Web & Security", name: "HTTP Security Grader", summary: "Grade HSTS, CSP, X-Frame-Options, XCTO, Referrer, Permissions, COOP & CORP", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "csp", category: "Web & Security", name: "CSP Directive Auditor", summary: "Parse Content-Security-Policy and flag unsafe-inline, unsafe-eval & wildcards", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "cors", category: "Web & Security", name: "CORS Policy Checker", summary: "Check Access-Control-Allow-Origin reflection & wildcard+credentials risks", example: "api.github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "redirects", category: "Web & Security", name: "Redirect Chain Tracer", summary: "Trace HTTP->HTTPS and www->apex redirect hops, status codes & latency", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "robots", category: "Web & Security", name: "Robots & AI Crawler Audit", summary: "Parse robots.txt rules for GPTBot, ClaudeBot, PerplexityBot & Sitemaps", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "sitemap", category: "Web & Security", name: "Sitemap.xml Inspector", summary: "Fetch /sitemap.xml and count indexed URLs or nested sitemap indexes", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "llms", category: "Web & Security", name: "llms.txt AI-Readiness", summary: "Fetch and inspect /llms.txt & /llms-full.txt for AI agent discoverability", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "security-txt", category: "Web & Security", name: "RFC 9116 security.txt", summary: "Parse /.well-known/security.txt Contact, Expires, Encryption & Policy", example: "cloudflare.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "well-known", category: "Web & Security", name: ".well-known Endpoint Probe", summary: "Concurrently probe 8 standard /.well-known endpoints (OIDC, MTA-STS, mobile)", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "meta", category: "Web & Security", name: "SEO, OpenGraph & Feeds", summary: "Extract title, meta description, canonical URL, og:title, og:image & feeds", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "tech", category: "Web & Security", name: "Tech Stack Fingerprinter", summary: "Detect CDN, framework, CMS & server signatures from headers and HTML", example: "exa.ai", requires_key: false, offline: false },
+
+        // 6. Hosting, IP, ASN, BGP & Subnet Networking (12)
+        ToolCatalogEntry { id: "hosting", category: "Hosting & Network", name: "Hosting & CDN Topology", summary: "CNAME > Header > Team Cymru ASN > Direct RIR RDAP + DNS & Email providers", example: "github.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "ip", category: "Hosting & Network", name: "IP, PTR & ASN Lookup", summary: "Resolve IPv4/IPv6, reverse PTR, Team Cymru ASN & BGP prefix", example: "1.1.1.1", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "ptr", category: "Hosting & Network", name: "Reverse PTR Lookup", summary: "Resolve IPv4 reverse DNS hostname via in-addr.arpa over DoH", example: "1.1.1.1", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "asn", category: "Hosting & Network", name: "ASN Organization Lookup", summary: "Query Team Cymru AS<n>.asn.cymru.com for ASN registry, country & org", example: "AS13335", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "bgp", category: "Hosting & Network", name: "BGP Prefix & RIR Lookup", summary: "Query Team Cymru origin prefix, country code & regional registry (ARIN/RIPE/APNIC)", example: "1.1.1.1", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "cdn", category: "Hosting & Network", name: "CDN & Origin-Mask Check", summary: "Detect edge proxy/WAF and whether origin server IP is masked", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "ip-rdap", category: "Hosting & Network", name: "Direct RIR IP RDAP", summary: "Query ARIN/RIPE/APNIC/LACNIC/AFRINIC RDAP directly for IP ownership", example: "8.8.8.8", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "cidr", category: "Hosting & Network", name: "IPv4 CIDR Calculator", summary: "Calculate network, broadcast, netmask, wildcard, usable hosts & RFC scope", example: "192.168.10.42/24", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "cidr-split", category: "Hosting & Network", name: "CIDR Subnet Splitter", summary: "Split an IPv4 CIDR block into child subnets (e.g. 10.0.0.0/24 -> /26)", example: "10.0.0.0/24:26", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "cidr-contains", category: "Hosting & Network", name: "CIDR Membership Check", summary: "Check whether an IPv4 address falls inside a target CIDR range", example: "192.168.10.0/24:192.168.10.99", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "ip-range", category: "Hosting & Network", name: "IP Integer/Hex/Binary", summary: "Convert IPv4 to unsigned 32-bit integer, hex, dotted binary & ARPA name", example: "203.0.113.10", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "ipv6-expand", category: "Hosting & Network", name: "IPv6 Expander & ARPA", summary: "Expand compressed IPv6 into 32 hex nibbles + ip6.arpa reverse pointer", example: "2001:db8::1", requires_key: false, offline: true },
+
+        // 7. Recon, Attack Surface & Brand Protection (10)
+        ToolCatalogEntry { id: "subs", category: "Recon & Brand", name: "CT Subdomain Finder", summary: "Passive subdomain discovery via Certificate Transparency logs (crt.sh)", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "ct-certs", category: "Recon & Brand", name: "CT Cert Issuer Audit", summary: "Inspect crt.sh issued certificates, CA breakdown & wildcard cert count", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "sub-probe", category: "Recon & Brand", name: "48-Subdomain DoH Scanner", summary: "Concurrently probe 48 high-value hostnames (api, app, dev, admin, auth, etc.)", example: "exa.ai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "takeover", category: "Recon & Brand", name: "Subdomain Takeover Check", summary: "Detect dangling CNAMEs pointing to unclaimed GitHub/S3/Heroku/Netlify/Azure", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "archive", category: "Recon & Brand", name: "Wayback Spam & History", summary: "Wayback Machine CDX snapshot timeline & spam-keyword risk scoring", example: "open-domain.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "wayback-urls", category: "Recon & Brand", name: "Wayback URL Harvester", summary: "Extract historical paths, routes & documents from Wayback Machine CDX", example: "blood-lang.org", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "twist", category: "Recon & Brand", name: "Typosquat Permutator", summary: "Generate omissions, transpositions, adjacent keys, homoglyphs & TLD swaps", example: "blood-lang.org", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "homoglyphs", category: "Recon & Brand", name: "IDN Confusable Spoofs", summary: "Generate Cyrillic/Greek/Latin IDN homoglyph spoofs with xn-- Punycode", example: "open-domain.com", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "brand-watch", category: "Recon & Brand", name: "Brand Defense Coverage", summary: "Measure defensive registration coverage across 18 core brand TLDs", example: "santai", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "cookies", category: "Recon & Brand", name: "Cookie Security Auditor", summary: "Audit Set-Cookie headers for missing Secure, HttpOnly & SameSite flags", example: "github.com", requires_key: false, offline: false },
+
+        // 8. Offline Parsers, Encoders & Text Hygiene (8)
+        ToolCatalogEntry { id: "psl", category: "Parsers & Hygiene", name: "Public Suffix Splitter", summary: "Split subdomain, SLD, eTLD & apex accurately including multi-part ccTLDs", example: "api.v2.toko.co.id", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "punycode", category: "Parsers & Hygiene", name: "RFC 3492 Punycode/IDN", summary: "Pure-Blood Unicode <-> ASCII (xn--) internationalized domain converter", example: "münchen.de", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "url-parse", category: "Parsers & Hygiene", name: "URL Anatomy Parser", summary: "Break any URL into scheme, host, port, path, query pairs, fragment & apex", example: "https://api.open-domain.com:8443/v1/rdap?d=wafa.st#top", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "extract", category: "Parsers & Hygiene", name: "Domain Text Extractor", summary: "Extract, normalize & deduplicate domains from messy logs or text", example: "Visit https://docs.blood-lang.org and mail@open-domain.com", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "extract-ips", category: "Parsers & Hygiene", name: "IP & CIDR Extractor", summary: "Extract & deduplicate IPv4 addresses and CIDR blocks from raw text/logs", example: "Blocked 203.0.113.10 and 10.0.0.0/24 via 1.1.1.1", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "extract-emails", category: "Parsers & Hygiene", name: "Email Extractor & Hygiene", summary: "Extract email addresses, count domains & flag disposable inbox providers", example: "ops@exa.ai, test@mailinator.com, hi@open-domain.com", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "normalize", category: "Parsers & Hygiene", name: "Bulk Domain Cleaner", summary: "Strip schemes/ports/paths, lowercase, dedupe & sort comma/space lists", example: "HTTPS://Wafa.st/, open-domain.com:443, wafa.st", requires_key: false, offline: true },
+        ToolCatalogEntry { id: "defang", category: "Parsers & Hygiene", name: "SOC IOC Defang/Refang", summary: "Defang or refang malicious URLs/domains/IPs safely for security reports", example: "https://evil-phish.com/login", requires_key: false, offline: true },
+
+        // 9. DevOps, Local Servers & Monitoring (5)
+        ToolCatalogEntry { id: "serve", category: "DevOps & Servers", name: "Blood HTTP Console", summary: "Serve the full Next.js visual console + /v1/* JSON API from one binary", example: "--port 4825", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "dev-dns", category: "DevOps & Servers", name: "Wildcard-IP UDP DNS", summary: "Stateless wildcard-IP UDP DNS server (203.0.113.10.a-i.st -> 203.0.113.10)", example: "--port 5353 --suffix a-i.st", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "watch", category: "DevOps & Servers", name: "Local Drift Monitor", summary: "Save local snapshots and diff registrar, expiry, A, NS & MX changes", example: "open-domain.com", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "mcp", category: "DevOps & Servers", name: "Native MCP Server", summary: "Native Blood pkg/mcp stdio server exposing all tools to AI coding agents", example: "mcp", requires_key: false, offline: false },
+        ToolCatalogEntry { id: "catalog", category: "DevOps & Servers", name: "108-Tool JSON Catalog", summary: "Machine-readable registry of every Open-Domain command & capability", example: "all", requires_key: false, offline: true },
+
+        // 10. Optional Layer 2: Exa Web Intelligence (3)
+        ToolCatalogEntry { id: "intel", category: "Exa Web Intel", name: "Exa Brand Intelligence", summary: "Live company profile, product context & news mentions (EXA_API_KEY)", example: "blood-lang.org", requires_key: true, offline: false },
+        ToolCatalogEntry { id: "history", category: "Exa Web Intel", name: "Exa Historical Mentions", summary: "Dated web mentions & historical coverage before a cutoff date (EXA_API_KEY)", example: "open-domain.com", requires_key: true, offline: false },
+        ToolCatalogEntry { id: "buyers", category: "Exa Web Intel", name: "Exa End-User Buyers", summary: "Discover funded companies & startups matching a domain name (EXA_API_KEY)", example: "santai.ai", requires_key: true, offline: false },
+    ]
+    let exa_c: u64 = 0
+    for t in tools {
+        if t.requires_key { exa_c += 1 }
+    }
+    let cats: Vec<str> = [
+        "Registration",
+        "Aftermarket & Naming",
+        "DNS & Zones",
+        "Email Security",
+        "Web & Security",
+        "Hosting & Network",
+        "Recon & Brand",
+        "Parsers & Hygiene",
+        "DevOps & Servers",
+        "Exa Web Intel",
+    ]
+    ToolCatalogResponse {
+        version: "0.3.0",
+        total_tools: tools.len(),
+        zero_key_tools: tools.len() - exa_c,
+        exa_layer_tools: exa_c,
+        categories: cats,
+        tools: tools,
+    }
+}
+
+// =========================================================================
+// 2. PURE OFFLINE SPECIALIZED PRIMITIVES (VALUATION, SUBNET, PARSERS, IOC)
+// =========================================================================
+
+priv fn is_vowel(b: u8) -> bool {
+    b == 'a' || b == 'e' || b == 'i' || b == 'o' || b == 'u' || b == 'y'
+}
+
+pub fn analyze_pronounce(word_in: str) -> ToolRunOutput {
+    let psl = opendomain.core.split_psl(word_in)
+    let w = if word_in.contains(".") && psl.sld.len() > 0 { psl.sld } else { opendomain.core.to_lower_ascii(word_in.trim()) }
+    let vowels: u64 = 0
+    let cons: u64 = 0
+    let digits: u64 = 0
+    let hyphens: u64 = 0
+    let max_c_run: u64 = 0
+    let cur_c_run: u64 = 0
+    let pat = std.bytes.Bytes.with_capacity(w.len())
+    for i in 0..w.len() {
+        let b = w.byte(i)
+        if b >= 'a' && b <= 'z' {
+            if is_vowel(b) {
+                vowels += 1
+                cur_c_run = 0
+                pat.push_byte('V')
+            } else {
+                cons += 1
+                cur_c_run += 1
+                if cur_c_run > max_c_run { max_c_run = cur_c_run }
+                pat.push_byte('C')
+            }
+        } else if b >= '0' && b <= '9' {
+            digits += 1
+            cur_c_run = 0
+            pat.push_byte('N')
+        } else if b == '-' {
+            hyphens += 1
+            cur_c_run = 0
+            pat.push_byte('-')
+        }
+    }
+    let pattern = pat.to_str() catch { std.Malformed { .. } => "" }
+    let score: i64 = 70
+    if w.len() >= 3 && w.len() <= 6 { score += 18 }
+    else if w.len() <= 9 { score += 10 }
+    else if w.len() > 14 { score -= 18 }
+    if vowels == 0 { score -= 30 }
+    if max_c_run >= 4 { score -= 22 }
+    if max_c_run == 3 { score -= 8 }
+    if digits > 0 { score -= 14 }
+    if hyphens > 0 { score -= 16 }
+    if pattern == "CVCV" || pattern == "CVCCV" || pattern == "CVCVC" || pattern == "VCVC" { score += 12 }
+    if score < 0 { score = 0 }
+    if score > 100 { score = 100 }
+    let grade = opendomain.mail.score_to_grade(score.to_u64())
+    let warnings: Vec<str> = []
+    if hyphens > 0 { warnings.push("Contains hyphen (fails radio test)") }
+    if digits > 0 { warnings.push("Contains digits (mixed alphanumeric)") }
+    if max_c_run >= 4 { warnings.push("Heavy consonant cluster ($max_c_run consecutive consonants)") }
+    ToolRunOutput {
+        tool: "pronounce",
+        category: "Aftermarket & Naming",
+        target: w.clone(),
+        status: "ok",
+        headline: "$w -> pattern $pattern (brandability $grade, $score/100)",
+        score: score,
+        grade: grade,
+        fields: [
+            GenericKv { key: "label", value: w.clone() },
+            GenericKv { key: "length", value: "${w.len()} chars" },
+            GenericKv { key: "cv_pattern", value: pattern },
+            GenericKv { key: "vowels", value: "$vowels" },
+            GenericKv { key: "consonants", value: "$cons" },
+            GenericKv { key: "max_consonant_cluster", value: "$max_c_run" },
+            GenericKv { key: "radio_test", value: if hyphens == 0 && digits == 0 && max_c_run <= 3 { "PASS" } else { "WARN" } },
+        ],
+        items: [],
+        warnings: warnings,
+        elapsed_ms: 0,
+    }
+}
+
+pub fn appraise_domain(domain_in: str) -> ToolRunOutput {
+    let p = opendomain.core.split_psl(domain_in)
+    let dom = if p.apex.len() > 0 { p.apex.clone() } else { opendomain.core.normalize_domain(domain_in) }
+    let sld = if p.sld.len() > 0 { p.sld.clone() } else { dom.clone() }
+    let tld = if p.tld.len() > 0 { p.tld.clone() } else { "com" }
+    let pron = analyze_pronounce(sld)
+    let tld_bonus: i64 = match tld {
+        "com" => 30
+        "ai" => 26
+        "io" => 20
+        "co" | "org" | "net" => 18
+        "app" | "dev" | "sh" | "id" | "st" | "gg" => 15
+        "co.id" | "co.uk" | "de" | "uk" | "me" | "so" | "to" => 12
+        _ => 6
+    }
+    let len_bonus: i64 = if sld.len() <= 3 { 24 }
+        else if sld.len() == 4 { 20 }
+        else if sld.len() <= 6 { 16 }
+        else if sld.len() <= 9 { 10 }
+        else if sld.len() <= 13 { 4 }
+        else { -8 }
+    let score = (pron.score * 55) / 100 + tld_bonus + len_bonus
+    let spec5 = opendomain.reserved.check_sld_tld(sld, tld)
+    let warnings = pron.warnings.clone()
+    if spec5.reserved {
+        warnings.push("Reserved under ${spec5.rule}: ${spec5.reason}")
+    }
+    if score < 0 { score = 0 }
+    if score > 100 { score = 100 }
+    let grade = opendomain.mail.score_to_grade(score.to_u64())
+    let tier = if score >= 88 { "Tier 1 Premium Brand" }
+        else if score >= 74 { "Strong Commercial Name" }
+        else if score >= 58 { "Solid Startup / Project Name" }
+        else { "Niche / Long-Tail Name" }
+    ToolRunOutput {
+        tool: "appraise",
+        category: "Aftermarket & Naming",
+        target: dom.clone(),
+        status: "ok",
+        headline: "$dom -> $tier (Grade $grade, $score/100)",
+        score: score,
+        grade: grade,
+        fields: [
+            GenericKv { key: "domain", value: dom },
+            GenericKv { key: "tier", value: tier },
+            GenericKv { key: "sld_length", value: "${sld.len()} chars" },
+            GenericKv { key: "tld_weight", value: ".$tld (+$tld_bonus pts)" },
+            GenericKv { key: "phonetic_score", value: "${pron.score}/100" },
+            GenericKv { key: "icann_spec5_reserved", value: if spec5.reserved { "YES (${spec5.rule})" } else { "no" } },
+        ],
+        items: [],
+        warnings: warnings,
+        elapsed_ms: 0,
+    }
+}
+
+pub fn generate_combos(spec: str) -> ToolRunOutput {
+    // Format: "kw1,kw2:tld1,tld2" or "kw1,kw2" (defaults to com,ai,io,dev,sh)
+    let left = spec.clone()
+    let right = "com,ai,io,dev,sh,id"
+    let colon_opt: Option<u64> = try { .Some(spec.find(":")?) } catch { NotFound => .None }
+    if colon_opt is .Some(c) {
+        left = spec[0..c].clone()
+        right = spec[(c + 1)..spec.len()].clone()
+    }
+    let words: Vec<str> = []
+    for raw_w in left.split(",") {
+        let w = opendomain.core.to_lower_ascii(raw_w.trim())
+        if w.len() > 0 { words.push(w) }
+    }
+    let tlds: Vec<str> = []
+    for raw_t in right.split(",") {
+        let t = opendomain.core.to_lower_ascii(raw_t.trim()).replace(".", "")
+        if t.len() > 0 { tlds.push(t) }
+    }
+    let items: Vec<str> = []
+    for w in words {
+        for t in tlds {
+            let d = "$w.$t"
+            if !items.contains(d) { items.push(d) }
+        }
+    }
+    if words.len() >= 2 {
+        for a in words {
+            for b in words {
+                if a == b { continue }
+                for t in tlds {
+                    if items.len() >= 120 { break }
+                    let d = "$a$b.$t"
+                    if !items.contains(d) { items.push(d) }
+                }
+            }
+        }
+    }
+    ToolRunOutput {
+        tool: "combos",
+        category: "Aftermarket & Naming",
+        target: spec.clone(),
+        status: "ok",
+        headline: "Generated ${items.len()} keyword x TLD combinations",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "keywords", value: "${words.len()}" },
+            GenericKv { key: "tlds", value: std.text.join(tlds, ", ") },
+        ],
+        items: items,
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn expand_synonyms(root_in: str) -> ToolRunOutput {
+    let w = opendomain.core.to_lower_ascii(root_in.trim()).replace(" ", "")
+    let prefixes: Vec<str> = ["get", "try", "use", "go", "my", "open", "fast", "auto", "hey", "run", "pro", "meta"]
+    let suffixes: Vec<str> = ["hq", "labs", "ai", "io", "dev", "app", "cloud", "kit", "base", "ops", "flow", "hub", "stack", "sync", "grid", "box"]
+    let items: Vec<str> = []
+    for p in prefixes { items.push("$p$w.com") }
+    for s in suffixes { items.push("$w$s.com") }
+    for s in ["ai", "io", "dev", "sh", "app"] { items.push("$w.$s") }
+    ToolRunOutput {
+        tool: "synonyms",
+        category: "Aftermarket & Naming",
+        target: w.clone(),
+        status: "ok",
+        headline: "Expanded '$w' into ${items.len()} startup brand variants",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "root", value: w }, GenericKv { key: "variants", value: "${items.len()}" }],
+        items: items,
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn generate_short_cvcv(tld_in: str) -> ToolRunOutput {
+    let tld = opendomain.core.to_lower_ascii(tld_in.trim()).replace(".", "")
+    let use_tld = if tld.len() > 0 { tld } else { "ai" }
+    let cs: Vec<str> = ["k", "r", "v", "n", "z", "m", "l", "s", "t", "b", "d", "p"]
+    let vs: Vec<str> = ["a", "e", "i", "o", "u"]
+    let items: Vec<str> = []
+    for i in 0..6 {
+        for j in 0..4 {
+            let c1 = cs[(i * 2) % cs.len()]
+            let v1 = vs[(i + j) % vs.len()]
+            let c2 = cs[(i + j * 3 + 1) % cs.len()]
+            let v2 = vs[(j * 2 + 1) % vs.len()]
+            let d = "$c1$v1$c2$v2.$use_tld"
+            if !items.contains(d) { items.push(d) }
+        }
+    }
+    ToolRunOutput {
+        tool: "short-scan",
+        category: "Aftermarket & Naming",
+        target: ".$use_tld",
+        status: "ok",
+        headline: "Generated ${items.len()} pronounceable 4L CVCV candidates for .$use_tld",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "pattern", value: "4L CVCV" }, GenericKv { key: "tld", value: ".$use_tld" }],
+        items: items,
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn generate_homoglyphs(domain_in: str) -> ToolRunOutput {
+    let p = opendomain.core.split_psl(domain_in)
+    let sld = if p.sld.len() > 0 { p.sld } else { opendomain.core.normalize_domain(domain_in) }
+    let tld = if p.tld.len() > 0 { p.tld } else { "com" }
+    // Cyrillic/Latin confusable substitutions -> ASCII Punycode xn-- form
+    let items: Vec<str> = []
+    let pairs: Vec<(str, str)> = [
+        ("a", "а"), ("e", "е"), ("o", "о"), ("p", "р"), ("c", "с"), ("x", "х"), ("i", "і"), ("s", "ѕ"),
+    ]
+    for pair in pairs {
+        let pos_opt: Option<u64> = try { .Some(sld.find(pair.0)?) } catch { NotFound => .None }
+        if pos_opt is .Some(pos) {
+            let spoof_sld = "${sld[0..pos]}${pair.1}${sld[(pos + 1)..sld.len()]}"
+            let uni = "$spoof_sld.$tld"
+            let asc = opendomain.core.domain_to_ascii(uni)
+            items.push("$uni  ->  $asc")
+        }
+    }
+    ToolRunOutput {
+        tool: "homoglyphs",
+        category: "Recon & Brand",
+        target: "$sld.$tld",
+        status: "ok",
+        headline: "Generated ${items.len()} IDN Cyrillic confusable spoofs with RFC 3492 xn-- Punycode",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "target", value: "$sld.$tld" }, GenericKv { key: "confusables", value: "${items.len()}" }],
+        items: items,
+        warnings: if items.len() > 0 { ["Monitor these xn-- IDN lookalikes in brand defense and phishing filters"] } else { [] },
+        elapsed_ms: 0,
+    }
+}
+
+priv fn fmt_ipv4_u32(v: u32) -> str {
+    let a = (v >> 24u32) & 255u32
+    let b = (v >> 16u32) & 255u32
+    let c = (v >> 8u32) & 255u32
+    let d = v & 255u32
+    "$a.$b.$c.$d"
+}
+
+priv fn parse_ipv4_u32(s: str) -> Option<u32> {
+    let parts = s.trim().split(".")
+    if parts.len() != 4 { return .None }
+    let acc: u32 = 0u32
+    for p in parts {
+        let n = std.num.parse_u64(p) catch { _ => return .None }
+        if n > 255 { return .None }
+        acc = (acc << 8u32) | n.to_u32()
+    }
+    .Some(acc)
+}
+
+priv fn byte_to_bin8(v: u32) -> str {
+    let out = std.bytes.Bytes.with_capacity(8)
+    let bit: u32 = 128u32
+    while bit > 0u32 {
+        out.push_byte(if (v & bit) != 0u32 { '1' } else { '0' })
+        bit = bit >> 1u32
+    }
+    out.to_str() catch { std.Malformed { .. } => "00000000" }
+}
+
+priv fn hex_digit(n: u32) -> u8 {
+    if n < 10u32 { (48u32 + n).to_u8() } else { (97u32 + (n - 10u32)).to_u8() }
+}
+
+priv fn u32_to_hex(v: u32) -> str {
+    let out = std.bytes.Bytes.with_capacity(10)
+    out.push_str("0x")
+    let shift: i32 = 28
+    while shift >= 0 {
+        let nib = (v >> shift.to_u32()) & 15u32
+        out.push_byte(hex_digit(nib))
+        shift -= 4
+    }
+    out.to_str() catch { std.Malformed { .. } => "0x00000000" }
+}
+
+pub fn split_cidr(spec: str) -> ToolRunOutput {
+    // Format: "10.0.0.0/24:26"
+    let cidr_str = spec.clone()
+    let new_pref_str = ""
+    let col: Option<u64> = try { .Some(spec.find(":")?) } catch { NotFound => .None }
+    if col is .Some(c) {
+        cidr_str = spec[0..c].trim()
+        new_pref_str = spec[(c + 1)..spec.len()].trim()
+    }
+    let info = opendomain.core.parse_cidr(cidr_str) catch {
+        std.Malformed { .. } => return ToolRunOutput {
+            tool: "cidr-split", category: "Hosting & Network", target: spec.clone(), status: "error",
+            headline: "Invalid CIDR input (use e.g. 10.0.0.0/24:26)", score: -1, grade: "",
+            fields: [], items: [], warnings: ["Expected IPv4 CIDR like 10.0.0.0/24:26"], elapsed_ms: 0,
+        }
+    }
+    let target_pref: u64 = if new_pref_str.len() > 0 {
+        std.num.parse_u64(new_pref_str) catch { _ => info.prefix.to_u64() + 2 }
+    } else {
+        let def_p = info.prefix.to_u64() + 2
+        if def_p > 32 { 32 } else { def_p }
+    }
+    if target_pref <= info.prefix.to_u64() || target_pref > 32 {
+        return ToolRunOutput {
+            tool: "cidr-split", category: "Hosting & Network", target: spec.clone(), status: "error",
+            headline: "New prefix /$target_pref must be larger than /${info.prefix} and <= 32", score: -1, grade: "",
+            fields: [], items: [], warnings: ["Provide a more specific prefix (e.g. /24:26)"], elapsed_ms: 0,
+        }
+    }
+    let diff = target_pref - info.prefix.to_u64()
+    let count: u64 = if diff > 6 { 64 } else { 1u64 << diff }
+    let step: u64 = 1u64 << (32u64 - target_pref)
+    let base_u = parse_ipv4_u32(info.network).unwrap_or(0u32)
+    let items: Vec<str> = []
+    for i in 0..count {
+        let net_u = (base_u.to_u64() + i * step).to_u32()
+        let bcast_u = (base_u.to_u64() + (i + 1) * step - 1).to_u32()
+        items.push("${fmt_ipv4_u32(net_u)}/$target_pref  (${fmt_ipv4_u32(net_u)} .. ${fmt_ipv4_u32(bcast_u)})")
+    }
+    ToolRunOutput {
+        tool: "cidr-split",
+        category: "Hosting & Network",
+        target: spec.clone(),
+        status: "ok",
+        headline: "Split ${info.network}/${info.prefix} into ${items.len()} /$target_pref subnets ($step IPs each)",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "parent", value: "${info.network}/${info.prefix}" },
+            GenericKv { key: "child_prefix", value: "/$target_pref" },
+            GenericKv { key: "ips_per_subnet", value: "$step" },
+        ],
+        items: items,
+        warnings: if diff > 6 { ["Showing first 64 subnets"] } else { [] },
+        elapsed_ms: 0,
+    }
+}
+
+pub fn cidr_contains(spec: str) -> ToolRunOutput {
+    // Format: "192.168.10.0/24:192.168.10.99"
+    let col: Option<u64> = try { .Some(spec.find(":")?) } catch { NotFound => .None }
+    let .Some(c) = col else {
+        return ToolRunOutput {
+            tool: "cidr-contains", category: "Hosting & Network", target: spec.clone(), status: "error",
+            headline: "Use format <cidr>:<ip>, e.g. 192.168.10.0/24:192.168.10.99", score: -1, grade: "",
+            fields: [], items: [], warnings: ["Separate CIDR and IP with ':'"], elapsed_ms: 0,
+        }
+    }
+    let cidr_s = spec[0..c].trim()
+    let ip_s = spec[(c + 1)..spec.len()].trim()
+    let info = opendomain.core.parse_cidr(cidr_s) catch {
+        std.Malformed { .. } => return ToolRunOutput {
+            tool: "cidr-contains", category: "Hosting & Network", target: spec.clone(), status: "error",
+            headline: "Invalid CIDR: $cidr_s", score: -1, grade: "", fields: [], items: [], warnings: [], elapsed_ms: 0,
+        }
+    }
+    let .Some(ip_u) = parse_ipv4_u32(ip_s) else {
+        return ToolRunOutput {
+            tool: "cidr-contains", category: "Hosting & Network", target: spec.clone(), status: "error",
+            headline: "Invalid IPv4 address: $ip_s", score: -1, grade: "", fields: [], items: [], warnings: [], elapsed_ms: 0,
+        }
+    }
+    let net_u = parse_ipv4_u32(info.network).unwrap_or(0u32)
+    let bcast_u = parse_ipv4_u32(info.broadcast).unwrap_or(0u32)
+    let inside = ip_u >= net_u && ip_u <= bcast_u
+    ToolRunOutput {
+        tool: "cidr-contains",
+        category: "Hosting & Network",
+        target: spec.clone(),
+        status: if inside { "match" } else { "outside" },
+        headline: if inside { "YES: $ip_s is INSIDE ${info.network}/${info.prefix}" } else { "NO: $ip_s is OUTSIDE ${info.network}/${info.prefix}" },
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "inside", value: if inside { "true" } else { "false" } },
+            GenericKv { key: "cidr", value: "${info.network}/${info.prefix}" },
+            GenericKv { key: "range", value: "${info.network} .. ${info.broadcast}" },
+            GenericKv { key: "ip", value: ip_s },
+        ],
+        items: [],
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn ip_representations(ip_in: str) -> ToolRunOutput {
+    let ip_s = ip_in.trim()
+    let .Some(u) = parse_ipv4_u32(ip_s) else {
+        return ToolRunOutput {
+            tool: "ip-range", category: "Hosting & Network", target: ip_s, status: "error",
+            headline: "Invalid IPv4 address: $ip_s", score: -1, grade: "", fields: [], items: [], warnings: [], elapsed_ms: 0,
+        }
+    }
+    let a = (u >> 24u32) & 255u32
+    let b = (u >> 16u32) & 255u32
+    let c = (u >> 8u32) & 255u32
+    let d = u & 255u32
+    let bin = "${byte_to_bin8(a)}.${byte_to_bin8(b)}.${byte_to_bin8(c)}.${byte_to_bin8(d)}"
+    let arpa = "$d.$c.$b.$a.in-addr.arpa"
+    let hex = u32_to_hex(u)
+    ToolRunOutput {
+        tool: "ip-range",
+        category: "Hosting & Network",
+        target: ip_s.clone(),
+        status: "ok",
+        headline: "$ip_s = ${u.to_u64()} ($hex)",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "ipv4", value: ip_s },
+            GenericKv { key: "uint32", value: "${u.to_u64()}" },
+            GenericKv { key: "hex", value: hex },
+            GenericKv { key: "binary", value: bin },
+            GenericKv { key: "reverse_arpa", value: arpa },
+            GenericKv { key: "ipv4_mapped_v6", value: "::ffff:$a.$b.$c.$d" },
+        ],
+        items: [],
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn expand_ipv6(ip_in: str) -> ToolRunOutput {
+    let raw = opendomain.core.to_lower_ascii(ip_in.trim())
+    let groups: Vec<str> = []
+    let dcol: Option<u64> = try { .Some(raw.find("::")?) } catch { NotFound => .None }
+    if dcol is .Some(pos) {
+        let head_s = raw[0..pos].clone()
+        let tail_s = raw[(pos + 2)..raw.len()].clone()
+        let h_parts: Vec<str> = if head_s.len() > 0 { head_s.split(":") } else { [] }
+        let t_parts: Vec<str> = if tail_s.len() > 0 { tail_s.split(":") } else { [] }
+        if h_parts.len() + t_parts.len() > 8 {
+            return ToolRunOutput {
+                tool: "ipv6-expand", category: "Hosting & Network", target: raw, status: "error",
+                headline: "Invalid IPv6 address (too many groups)", score: -1, grade: "", fields: [], items: [], warnings: [], elapsed_ms: 0,
+            }
+        }
+        for p in h_parts { groups.push(p.clone()) }
+        let fill = 8 - h_parts.len() - t_parts.len()
+        for _ in 0..fill { groups.push("0") }
+        for p in t_parts { groups.push(p.clone()) }
+    } else {
+        for p in raw.split(":") { groups.push(p.clone()) }
+    }
+    if groups.len() != 8 {
+        return ToolRunOutput {
+            tool: "ipv6-expand", category: "Hosting & Network", target: raw, status: "error",
+            headline: "Invalid IPv6 address (expected 8 groups)", score: -1, grade: "", fields: [], items: [], warnings: [], elapsed_ms: 0,
+        }
+    }
+    let padded: Vec<str> = []
+    let nibbles: Vec<str> = []
+    for g in groups {
+        let pg = if g.len() == 0 { "0000" }
+            else if g.len() == 1 { "000$g" }
+            else if g.len() == 2 { "00$g" }
+            else if g.len() == 3 { "0$g" }
+            else { g[0..4].clone() }
+        padded.push(pg.clone())
+        for j in 0..4 {
+            nibbles.push(pg[j..(j + 1)].clone())
+        }
+    }
+    let full = std.text.join(padded, ":")
+    let rev_nibs: Vec<str> = []
+    let k = nibbles.len()
+    while k > 0 {
+        k -= 1
+        rev_nibs.push(nibbles[k].clone())
+    }
+    let arpa = "${std.text.join(rev_nibs, ".")}.ip6.arpa"
+    ToolRunOutput {
+        tool: "ipv6-expand",
+        category: "Hosting & Network",
+        target: raw,
+        status: "ok",
+        headline: "Expanded: $full",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "expanded", value: full },
+            GenericKv { key: "reverse_ip6_arpa", value: arpa },
+        ],
+        items: [],
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn parse_url_tool(raw_in: str) -> ToolRunOutput {
+    let raw = raw_in.trim()
+    let scheme = "https"
+    let rest = raw.clone()
+    let sc: Option<u64> = try { .Some(raw.find("://")?) } catch { NotFound => .None }
+    if sc is .Some(pos) {
+        scheme = opendomain.core.to_lower_ascii(raw[0..pos].clone())
+        rest = raw[(pos + 3)..raw.len()].clone()
+    }
+    let frag = ""
+    let fh: Option<u64> = try { .Some(rest.find("#")?) } catch { NotFound => .None }
+    if fh is .Some(pos) {
+        frag = rest[(pos + 1)..rest.len()].clone()
+        rest = rest[0..pos].clone()
+    }
+    let query = ""
+    let qh: Option<u64> = try { .Some(rest.find("?")?) } catch { NotFound => .None }
+    if qh is .Some(pos) {
+        query = rest[(pos + 1)..rest.len()].clone()
+        rest = rest[0..pos].clone()
+    }
+    let path = "/"
+    let sh: Option<u64> = try { .Some(rest.find("/")?) } catch { NotFound => .None }
+    let authority = if sh is .Some(pos) {
+        path = rest[pos..rest.len()].clone()
+        rest[0..pos].clone()
+    } else {
+        rest.clone()
+    }
+    let host = authority.clone()
+    let port = if scheme == "https" { "443 (default)" } else if scheme == "http" { "80 (default)" } else { "" }
+    let ch: Option<u64> = try { .Some(authority.find(":")?) } catch { NotFound => .None }
+    if ch is .Some(pos) {
+        host = authority[0..pos].clone()
+        port = authority[(pos + 1)..authority.len()].clone()
+    }
+    let psl = opendomain.core.split_psl(host)
+    let q_items: Vec<str> = if query.len() > 0 { query.split("&") } else { [] }
+    ToolRunOutput {
+        tool: "url-parse",
+        category: "Parsers & Hygiene",
+        target: raw,
+        status: "ok",
+        headline: "$scheme://$host$path (apex: ${psl.apex})",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "scheme", value: scheme },
+            GenericKv { key: "host", value: host },
+            GenericKv { key: "port", value: port },
+            GenericKv { key: "apex", value: psl.apex },
+            GenericKv { key: "subdomain", value: if psl.subdomain.len() > 0 { psl.subdomain } else { "(none)" } },
+            GenericKv { key: "path", value: path },
+            GenericKv { key: "fragment", value: if frag.len() > 0 { frag } else { "(none)" } },
+        ],
+        items: q_items,
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn defang_ioc(raw_in: str) -> ToolRunOutput {
+    let s = raw_in.trim()
+    let is_defanged = s.contains("[.]") || s.contains("hxxp")
+    let out = if is_defanged {
+        s.replace("hxxps://", "https://")
+            .replace("hxxp://", "http://")
+            .replace("hxxps[://]", "https://")
+            .replace("hxxp[://]", "http://")
+            .replace("[.]", ".")
+            .replace("[@]", "@")
+    } else {
+        s.replace("https://", "hxxps[://]")
+            .replace("http://", "hxxp[://]")
+            .replace(".", "[.]")
+            .replace("@", "[@]")
+    }
+    ToolRunOutput {
+        tool: "defang",
+        category: "Parsers & Hygiene",
+        target: s,
+        status: "ok",
+        headline: if is_defanged { "Refanged: $out" } else { "Defanged: $out" },
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "action", value: if is_defanged { "refang" } else { "defang" } },
+            GenericKv { key: "result", value: out.clone() },
+        ],
+        items: [out],
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn extract_ips_tool(text: str) -> ToolRunOutput {
+    let cleaned = text.replace(",", " ").replace(";", " ").replace("(", " ").replace(")", " ").replace("[", " ").replace("]", " ")
+    let found: Vec<str> = []
+    for raw_tok in cleaned.split(" ") {
+        let tok = raw_tok.trim()
+        if tok.len() < 7 { continue }
+        let ok = if tok.contains("/") {
+            try { let _ = opendomain.core.parse_cidr(tok)?; true } catch { std.Malformed { .. } => false }
+        } else {
+            parse_ipv4_u32(tok) is .Some(_)
+        }
+        if ok && !found.contains(tok) { found.push(tok) }
+    }
+    found.sort()
+    ToolRunOutput {
+        tool: "extract-ips",
+        category: "Parsers & Hygiene",
+        target: "text (${text.len()} chars)",
+        status: "ok",
+        headline: "Extracted ${found.len()} unique IPv4 / CIDR entries",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "count", value: "${found.len()}" }],
+        items: found,
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+pub fn extract_emails_tool(text: str) -> ToolRunOutput {
+    let cleaned = text.replace(",", " ").replace(";", " ").replace("<", " ").replace(">", " ").replace("(", " ").replace(")", " ")
+    let found: Vec<str> = []
+    let warns: Vec<str> = []
+    for raw_tok in cleaned.split(" ") {
+        let tok = opendomain.core.to_lower_ascii(raw_tok.trim())
+        let at_opt: Option<u64> = try { .Some(tok.find("@")?) } catch { NotFound => .None }
+        let .Some(at) = at_opt else { continue }
+        if at == 0 || at + 3 >= tok.len() { continue }
+        let dom = tok[(at + 1)..tok.len()].clone()
+        if opendomain.core.is_valid_domain(dom) && !found.contains(tok) {
+            let disp = opendomain.core.is_disposable_domain(dom)
+            found.push(if disp { "$tok  [DISPOSABLE]" } else { tok.clone() })
+            if disp { warns.push("Disposable email provider detected: $dom") }
+        }
+    }
+    ToolRunOutput {
+        tool: "extract-emails",
+        category: "Parsers & Hygiene",
+        target: "text (${text.len()} chars)",
+        status: "ok",
+        headline: "Extracted ${found.len()} unique email addresses",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "count", value: "${found.len()}" }, GenericKv { key: "disposable_flagged", value: "${warns.len()}" }],
+        items: found,
+        warnings: warns,
+        elapsed_ms: 0,
+    }
+}
+
+pub fn normalize_bulk_tool(text: str) -> ToolRunOutput {
+    let cleaned = text.replace(",", " ").replace("\n", " ").replace(";", " ")
+    let out: Vec<str> = []
+    for tok in cleaned.split(" ") {
+        let d = opendomain.core.domain_to_ascii(tok.trim())
+        if d.len() > 0 && opendomain.core.is_valid_domain(d) && !out.contains(d) {
+            out.push(d)
+        }
+    }
+    out.sort()
+    ToolRunOutput {
+        tool: "normalize",
+        category: "Parsers & Hygiene",
+        target: "bulk list",
+        status: "ok",
+        headline: "Cleaned & deduplicated ${out.len()} valid domains",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "clean_domains", value: "${out.len()}" }],
+        items: out,
+        warnings: [],
+        elapsed_ms: 0,
+    }
+}
+
+// =========================================================================
+// 3. LIVE NETWORK SPECIALIZED TOOLS (DNS-ALL, TAKEOVER, SUB-PROBE, CSP, WELL-KNOWN, ETC.)
+// =========================================================================
+
+pub fn dns_all_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let rtypes: Vec<str> = ["A", "AAAA", "NS", "MX", "TXT", "CNAME", "SOA", "CAA", "DS", "HTTPS"]
+    let reqs: Vec<http.ClientRequest> = []
+    let qname = opendomain.core.url_encode_query(d)
+    for rt in rtypes {
+        let url = "https://cloudflare-dns.com/dns-query?name=$qname&type=$rt&do=true"
+        let opts = http.RequestOptions {
+            headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.3.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 7_000, idle_ms: 5_000 }),
+        }
+        reqs.push(http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) })
+    }
+    let resps = http.Client.execute_all(reqs.view_of(), 10u64)
+    let items: Vec<str> = []
+    let ad = false
+    for i in 0..resps.len() {
+        match resps[i] {
+            std.Result.Ok { value } => {
+                let txt = value.text() catch { _ => "" }
+                let qr = opendomain.dns.parse_doh_json(d, rtypes[i], "cloudflare", txt, 0)
+                if qr.ad_dnssec { ad = true }
+                for a in qr.answers {
+                    items.push("${a.rtype}  TTL=${a.ttl}  ${a.data}")
+                }
+            }
+            std.Result.Err { .. } => ()
+        }
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    ToolRunOutput {
+        tool: "dns-all",
+        category: "DNS & Zones",
+        target: d.clone(),
+        status: "ok",
+        headline: "$d: ${items.len()} records across 10 DNS types (${ms}ms)",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "domain", value: d },
+            GenericKv { key: "total_records", value: "${items.len()}" },
+            GenericKv { key: "dnssec_ad", value: if ad { "validated" } else { "unsigned" } },
+        ],
+        items: items,
+        warnings: [],
+        elapsed_ms: ms,
+    }
+}
+
+pub fn sub_probe_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let p = opendomain.core.split_psl(domain_in)
+    let zone = if p.apex.len() > 0 { p.apex } else { opendomain.core.domain_to_ascii(domain_in) }
+    let prefixes: Vec<str> = [
+        "www", "api", "app", "mail", "blog", "docs", "dev", "staging", "admin", "cdn",
+        "status", "auth", "vpn", "git", "shop", "m", "beta", "portal", "dashboard", "sso",
+        "ns1", "ns2", "smtp", "imap", "pop", "ftp", "assets", "static", "media", "img",
+        "ws", "rpc", "graphql", "webhooks", "metrics", "grafana", "ci", "db", "mx", "webmail",
+        "autoconfig", "autodiscover", "test", "sandbox", "demo", "help", "support", "billing",
+    ]
+    let reqs: Vec<http.ClientRequest> = []
+    for pfx in prefixes {
+        let host = "$pfx.$zone"
+        let url = "https://cloudflare-dns.com/dns-query?name=${opendomain.core.url_encode_query(host)}&type=A"
+        let opts = http.RequestOptions {
+            headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.3.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 3_000, headers_ms: 4_000, total_ms: 6_000, idle_ms: 4_000 }),
+        }
+        reqs.push(http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) })
+    }
+    let resps = http.Client.execute_all(reqs.view_of(), 24u64)
+    let found: Vec<str> = []
+    for i in 0..resps.len() {
+        let host = "${prefixes[i]}.$zone"
+        match resps[i] {
+            std.Result.Ok { value } => {
+                let txt = value.text() catch { _ => "" }
+                let qr = opendomain.dns.parse_doh_json(host, "A", "cloudflare", txt, 0)
+                if qr.status == 0 && qr.answers.len() > 0 {
+                    let vals: Vec<str> = []
+                    for a in qr.answers { vals.push("${a.rtype}:${a.data}") }
+                    found.push("$host  ->  ${std.text.join(vals, ", ")}")
+                }
+            }
+            std.Result.Err { .. } => ()
+        }
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    ToolRunOutput {
+        tool: "sub-probe",
+        category: "Recon & Brand",
+        target: zone.clone(),
+        status: "ok",
+        headline: "Found ${found.len()} live hostnames out of 48 probed on $zone (${ms}ms)",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "zone", value: zone }, GenericKv { key: "probed", value: "48" }, GenericKv { key: "live", value: "${found.len()}" }],
+        items: found,
+        warnings: [],
+        elapsed_ms: ms,
+    }
+}
+
+pub fn takeover_check_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let targets: Vec<str> = [d.clone(), "www.$d", "blog.$d", "docs.$d", "app.$d", "shop.$d", "status.$d", "dev.$d", "staging.$d"]
+    let reqs: Vec<http.ClientRequest> = []
+    for h in targets {
+        let url = "https://cloudflare-dns.com/dns-query?name=${opendomain.core.url_encode_query(h)}&type=CNAME"
+        let opts = http.RequestOptions {
+            headers: [("Accept", "application/dns-json")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 3_000, headers_ms: 4_000, total_ms: 6_000, idle_ms: 4_000 }),
+        }
+        reqs.push(http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) })
+    }
+    let resps = http.Client.execute_all(reqs.view_of(), 9u64)
+    let vulnerable_suffixes: Vec<str> = [
+        "github.io", "herokuapp.com", "herokudns.com", "s3.amazonaws.com", "s3-website",
+        "netlify.app", "surge.sh", "azurewebsites.net", "myshopify.com", "ghost.io",
+        "pantheonsite.io", "zendesk.com", "readthedocs.io", "bitbucket.io", "wordpress.com",
+    ]
+    let items: Vec<str> = []
+    let warns: Vec<str> = []
+    for i in 0..resps.len() {
+        let h = targets[i]
+        match resps[i] {
+            std.Result.Ok { value } => {
+                let txt = value.text() catch { _ => "" }
+                let qr = opendomain.dns.parse_doh_json(h, "CNAME", "cloudflare", txt, 0)
+                for a in qr.answers {
+                    if a.rtype == "CNAME" {
+                        let cname = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(a.data))
+                        let resolved_a = opendomain.dns.query(h, "A", "cloudflare")
+                        let dangling = resolved_a.status == 3 || resolved_a.answers.len() == 0
+                        let risk_prov = false
+                        for vs in vulnerable_suffixes {
+                            if cname.contains(vs) { risk_prov = true; break }
+                        }
+                        if dangling && risk_prov {
+                            warns.push("HIGH TAKEOVER RISK: $h -> $cname (NXDOMAIN / unclaimed cloud target)")
+                            items.push("[HIGH RISK] $h -> $cname")
+                        } else if dangling {
+                            warns.push("Dangling CNAME: $h -> $cname (resolves to no IP)")
+                            items.push("[DANGLING] $h -> $cname")
+                        } else {
+                            items.push("[OK] $h -> $cname")
+                        }
+                    }
+                }
+            }
+            std.Result.Err { .. } => ()
+        }
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    ToolRunOutput {
+        tool: "takeover",
+        category: "Recon & Brand",
+        target: d,
+        status: if warns.len() > 0 { "warning" } else { "clean" },
+        headline: if warns.len() > 0 { "Detected ${warns.len()} dangling CNAME / takeover warning(s)" } else { "No dangling subdomain takeover CNAMEs found (${items.len()} CNAMEs checked)" },
+        score: if warns.len() > 0 { 40 } else { 100 },
+        grade: if warns.len() > 0 { "D" } else { "A+" },
+        fields: [GenericKv { key: "hosts_checked", value: "${targets.len()}" }, GenericKv { key: "warnings", value: "${warns.len()}" }],
+        items: items,
+        warnings: warns,
+        elapsed_ms: ms,
+    }
+}
+
+pub fn doh_bench_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let resolvers: Vec<str> = ["cloudflare", "google", "quad9", "adguard", "alibaba", "doh.sb"]
+    let items: Vec<str> = []
+    let fastest_name = ""
+    let fastest_ms: u64 = 999999
+    for r in resolvers {
+        let q = opendomain.dns.query(d, "A", r)
+        if q.error.len() == 0 {
+            items.push("${q.resolver}: ${q.latency_ms}ms (${q.status_name}, ${q.answers.len()} answers)")
+            if q.latency_ms < fastest_ms {
+                fastest_ms = q.latency_ms
+                fastest_name = q.resolver.clone()
+            }
+        } else {
+            items.push("${q.resolver}: ERROR (${q.error})")
+        }
+    }
+    ToolRunOutput {
+        tool: "doh-bench",
+        category: "DNS & Zones",
+        target: d,
+        status: "ok",
+        headline: if fastest_name.len() > 0 { "Fastest DoH resolver: $fastest_name (${fastest_ms}ms)" } else { "All DoH resolvers failed" },
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "fastest", value: fastest_name }, GenericKv { key: "best_latency", value: "${fastest_ms}ms" }],
+        items: items,
+        warnings: [],
+        elapsed_ms: fastest_ms,
+    }
+}
+
+pub fn well_known_probe_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let paths: Vec<str> = [
+        "/.well-known/security.txt",
+        "/.well-known/mta-sts.txt",
+        "/.well-known/openid-configuration",
+        "/.well-known/assetlinks.json",
+        "/.well-known/apple-app-site-association",
+        "/.well-known/change-password",
+        "/.well-known/host-meta",
+        "/llms.txt",
+    ]
+    let reqs: Vec<http.ClientRequest> = []
+    for path in paths {
+        let url = "https://$d$path"
+        let opts = http.RequestOptions {
+            headers: [("User-Agent", "opendomain/0.3.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 7_000, idle_ms: 5_000 }),
+            max_response_bytes: .Some(131_072u64),
+        }
+        reqs.push(http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) })
+    }
+    let resps = http.Client.execute_all(reqs.view_of(), 8u64)
+    let items: Vec<str> = []
+    let hits: u64 = 0
+    for i in 0..resps.len() {
+        match resps[i] {
+            std.Result.Ok { value } => {
+                if value.status >= 200u16 && value.status < 300u16 {
+                    hits += 1
+                    items.push("[FOUND ${value.status}] ${paths[i]}")
+                } else {
+                    items.push("[${value.status}] ${paths[i]}")
+                }
+            }
+            std.Result.Err { .. } => items.push("[ERR] ${paths[i]}")
+        }
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    ToolRunOutput {
+        tool: "well-known",
+        category: "Web & Security",
+        target: d.clone(),
+        status: "ok",
+        headline: "$hits / ${paths.len()} standard .well-known / AI endpoints live on $d",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "domain", value: d }, GenericKv { key: "found", value: "$hits / ${paths.len()}" }],
+        items: items,
+        warnings: [],
+        elapsed_ms: ms,
+    }
+}
+
+pub fn csp_audit_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let opts = http.RequestOptions {
+        headers: [("User-Agent", "Mozilla/5.0 (compatible; open-domain/0.3)")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 6_000, total_ms: 9_000, idle_ms: 6_000 }),
+        max_response_bytes: .Some(2_097_152u64),
+    }
+    let req = http.ClientRequest.get("https://$d/").with_options(opts) catch { _ => http.ClientRequest.get("https://$d/") }
+    let csp = ""
+    let resp_opt: Option<http.ClientResponse> = try {
+        .Some(http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 4u32 })?)
+    } catch { _ => .None }
+    if resp_opt is .Some(resp) {
+        csp = resp.header("content-security-policy").unwrap_or("")
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    if csp.len() == 0 {
+        return ToolRunOutput {
+            tool: "csp", category: "Web & Security", target: d, status: "missing",
+            headline: "No Content-Security-Policy header set", score: 0, grade: "F",
+            fields: [GenericKv { key: "present", value: "false" }], items: [],
+            warnings: ["Missing Content-Security-Policy leaves site exposed to XSS injection"], elapsed_ms: ms,
+        }
+    }
+    let dirs: Vec<str> = []
+    for part in csp.split(";") {
+        let t = part.trim()
+        if t.len() > 0 { dirs.push(t) }
+    }
+    let low = opendomain.core.to_lower_ascii(csp)
+    let warns: Vec<str> = []
+    let score: i64 = 100
+    if low.contains("'unsafe-inline'") { warns.push("Uses 'unsafe-inline' (weakens XSS protection)"); score -= 20 }
+    if low.contains("'unsafe-eval'") { warns.push("Uses 'unsafe-eval' (allows dynamic JS eval)"); score -= 25 }
+    if low.contains(" * ") || low.contains("http:") { warns.push("Wildcard * or insecure http: source allowed"); score -= 15 }
+    if !low.contains("frame-ancestors") { warns.push("No frame-ancestors directive (clickjacking guard)"); score -= 10 }
+    if score < 0 { score = 0 }
+    let grade = opendomain.mail.score_to_grade(score.to_u64())
+    ToolRunOutput {
+        tool: "csp",
+        category: "Web & Security",
+        target: d,
+        status: "ok",
+        headline: "CSP active (${dirs.len()} directives) -> Grade $grade ($score/100)",
+        score: score,
+        grade: grade,
+        fields: [GenericKv { key: "directives", value: "${dirs.len()}" }, GenericKv { key: "warnings", value: "${warns.len()}" }],
+        items: dirs,
+        warnings: warns,
+        elapsed_ms: ms,
+    }
+}
+
+pub fn robots_ai_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let opts = http.RequestOptions {
+        headers: [("User-Agent", "opendomain/0.3.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 8_000, idle_ms: 5_000 }),
+        max_response_bytes: .Some(262_144u64),
+    }
+    let body = ""
+    let status_code: u16 = 0u16
+    let ok = try {
+        let resp = http.Client.get("https://$d/robots.txt", opts)?
+        status_code = resp.status
+        if resp.status >= 200u16 && resp.status < 300u16 {
+            body = resp.text()?
+            true
+        } else { false }
+    } catch { _ => false }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    if !ok || body.len() == 0 {
+        return ToolRunOutput {
+            tool: "robots", category: "Web & Security", target: d, status: "missing",
+            headline: "No robots.txt found (HTTP $status_code)", score: -1, grade: "",
+            fields: [GenericKv { key: "http_status", value: "$status_code" }], items: [], warnings: [], elapsed_ms: ms,
+        }
+    }
+    let low = opendomain.core.to_lower_ascii(body)
+    let bots: Vec<str> = ["gptbot", "claudebot", "anthropic-ai", "perplexitybot", "google-extended", "ccbot", "bytespider"]
+    let mentions: Vec<str> = []
+    let sitemaps: Vec<str> = []
+    for b in bots {
+        if low.contains(b) { mentions.push("Mentions AI crawler: $b") }
+    }
+    for line in body.lines() {
+        let t = line.trim()
+        if opendomain.core.to_lower_ascii(t).starts_with("sitemap:") {
+            sitemaps.push(t)
+        }
+    }
+    let items: Vec<str> = []
+    for m in mentions { items.push(m.clone()) }
+    for sm in sitemaps { items.push(sm.clone()) }
+    let line_c: u64 = 0
+    for line in body.lines() {
+        line_c += 1
+        if items.len() < 30 && line.trim().len() > 0 { items.push(line.trim()) }
+    }
+    ToolRunOutput {
+        tool: "robots",
+        category: "Web & Security",
+        target: d.clone(),
+        status: "ok",
+        headline: "robots.txt live ($line_c lines, ${mentions.len()} AI crawler rules, ${sitemaps.len()} sitemaps)",
+        score: -1,
+        grade: "",
+        fields: [
+            GenericKv { key: "lines", value: "$line_c" },
+            GenericKv { key: "ai_bot_rules", value: "${mentions.len()}" },
+            GenericKv { key: "sitemaps", value: "${sitemaps.len()}" },
+        ],
+        items: items,
+        warnings: [],
+        elapsed_ms: ms,
+    }
+}
+
+pub fn spf_tree_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let txts = opendomain.dns.query_txt_clean(d, "cloudflare")
+    let spf_raw = ""
+    for t in txts {
+        if opendomain.core.to_lower_ascii(t).starts_with("v=spf1") { spf_raw = t.clone(); break }
+    }
+    let root = opendomain.core.parse_spf_record(spf_raw)
+    let total_lookups = root.lookup_count
+    let items: Vec<str> = []
+    if spf_raw.len() > 0 { items.push("[ROOT] $d -> $spf_raw") }
+    for inc in root.includes {
+        let sub_txts = opendomain.dns.query_txt_clean(inc, "cloudflare")
+        let sub_raw = ""
+        for st in sub_txts {
+            if opendomain.core.to_lower_ascii(st).starts_with("v=spf1") { sub_raw = st.clone(); break }
+        }
+        let sub = opendomain.core.parse_spf_record(sub_raw)
+        total_lookups += sub.lookup_count
+        items.push("  include:$inc (+${sub.lookup_count} lookups) -> $sub_raw")
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    let warns: Vec<str> = []
+    if total_lookups > 10 { warns.push("CRITICAL: Total recursive SPF lookups ($total_lookups) exceed RFC 7208 limit of 10 (PermError!)") }
+    ToolRunOutput {
+        tool: "spf-tree",
+        category: "Email Security",
+        target: d,
+        status: if total_lookups <= 10 && root.present { "ok" } else { "warning" },
+        headline: "Recursive SPF lookup depth: $total_lookups / 10 (${root.includes.len()} top includes)",
+        score: if !root.present { 0 } else if total_lookups <= 10 { 100 } else { 35 },
+        grade: if !root.present { "F" } else if total_lookups <= 10 { "A+" } else { "D" },
+        fields: [
+            GenericKv { key: "root_lookups", value: "${root.lookup_count}" },
+            GenericKv { key: "recursive_total", value: "$total_lookups / 10" },
+            GenericKv { key: "policy", value: root.all_qualifier },
+        ],
+        items: items,
+        warnings: warns,
+        elapsed_ms: ms,
+    }
+}
+
+pub fn mta_sts_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let txts = opendomain.dns.query_txt_clean("_mta-sts.$d", "cloudflare")
+    let dns_rec = if txts.len() > 0 { txts[0].clone() } else { "" }
+    let policy_txt = ""
+    let policy_ok = false
+    if dns_rec.len() > 0 {
+        let opts = http.RequestOptions {
+            headers: [("User-Agent", "opendomain/0.3.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 7_000, idle_ms: 5_000 }),
+            max_response_bytes: .Some(32_768u64),
+        }
+        policy_ok = try {
+            let resp = http.Client.get("https://mta-sts.$d/.well-known/mta-sts.txt", opts)?
+            if resp.status >= 200u16 && resp.status < 300u16 {
+                policy_txt = resp.text()?
+                true
+            } else { false }
+        } catch { _ => false }
+    }
+    let ms = (std.perf.now_ns() - t0) / 1_000_000
+    let items: Vec<str> = []
+    if dns_rec.len() > 0 { items.push("DNS _mta-sts.$d: $dns_rec") }
+    if policy_ok {
+        for line in policy_txt.lines() {
+            let t = line.trim()
+            if t.len() > 0 { items.push(t) }
+        }
+    }
+    let ok = dns_rec.len() > 0 && policy_ok
+    ToolRunOutput {
+        tool: "mta-sts",
+        category: "Email Security",
+        target: d,
+        status: if ok { "ok" } else { "missing" },
+        headline: if ok { "MTA-STS DNS + HTTPS policy active" } else if dns_rec.len() > 0 { "MTA-STS DNS present, HTTPS policy unreachable" } else { "No MTA-STS configured" },
+        score: if ok { 100 } else if dns_rec.len() > 0 { 50 } else { 0 },
+        grade: if ok { "A+" } else if dns_rec.len() > 0 { "C" } else { "F" },
+        fields: [
+            GenericKv { key: "dns_record", value: if dns_rec.len() > 0 { dns_rec } else { "(none)" } },
+            GenericKv { key: "https_policy", value: if policy_ok { "valid" } else { "missing" } },
+        ],
+        items: items,
+        warnings: if !ok { ["Configure _mta-sts TXT + https://mta-sts.<domain>/.well-known/mta-sts.txt to enforce SMTP TLS"] } else { [] },
+        elapsed_ms: ms,
+    }
+}
+
+pub fn zone_gen_tool(domain_in: str) -> ToolRunOutput needs { http.Client } {
+    let snap = dns_all_tool(domain_in)
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let lines: Vec<str> = [
+        "; Generated by Open-Domain v0.3.0",
+        "$$ORIGIN $d.",
+        "$$TTL 300",
+    ]
+    for row in snap.items {
+        // row format: "A  TTL=300  1.2.3.4"
+        let parts = row.split("  ")
+        if parts.len() >= 3 {
+            let rt = parts[0]
+            let ttl_s = parts[1].replace("TTL=", "")
+            let val = parts[2]
+            lines.push("@  $ttl_s  IN  $rt  $val")
+        }
+    }
+    ToolRunOutput {
+        tool: "zone-gen",
+        category: "DNS & Zones",
+        target: d.clone(),
+        status: "ok",
+        headline: "Exported BIND zone file for $d (${lines.len() - 3} records)",
+        score: -1,
+        grade: "",
+        fields: [GenericKv { key: "origin", value: "$d." }, GenericKv { key: "records", value: "${lines.len() - 3}" }],
+        items: lines,
+        warnings: [],
+        elapsed_ms: snap.elapsed_ms,
+    }
+}
+
+pub fn brand_watch_tool(word_in: str) -> ToolRunOutput needs { http.Client, std.sys.Fs, std.sys.Env } {
+    let tlds: Vec<str> = ["com", "net", "org", "io", "ai", "co", "app", "dev", "id", "co.id", "my.id", "uk", "de", "xyz", "me", "sh", "st", "gg"]
+    let res = opendomain.dotdb.scan(word_in, "custom", tlds, false, 20813)
+    let pct = if res.checked_tlds > 0 { (res.taken_count * 100) / res.checked_tlds } else { 0 }
+    let items: Vec<str> = []
+    for it in res.items {
+        items.push("[${it.status}] ${it.domain}")
+    }
+    ToolRunOutput {
+        tool: "brand-watch",
+        category: "Recon & Brand",
+        target: res.keyword.clone(),
+        status: "ok",
+        headline: "Brand '${res.keyword}': ${res.taken_count}/${res.checked_tlds} core brand extensions registered ($pct%)",
+        score: pct.to_i64(),
+        grade: opendomain.mail.score_to_grade(pct),
+        fields: [
+            GenericKv { key: "taken", value: "${res.taken_count}" },
+            GenericKv { key: "open", value: "${res.available_count}" },
+            GenericKv { key: "coverage", value: "$pct%" },
+        ],
+        items: items,
+        warnings: if res.available_count > 0 { ["${res.available_count} core brand TLDs are currently open to squatters"] } else { [] },
+        elapsed_ms: res.elapsed_ms,
+    }
+}
+
+// =========================================================================
+// 4. UNIVERSAL 108-TOOL DISPATCHER (USED BY CLI + `/v1/run` + MCP!)
+// =========================================================================
+
+pub fn run_tool(tool_in: str, q_in: str, opt_in: str, now_days: i64, cdir: str) -> ToolRunOutput needs { http.Client, std.sys.Net, std.sys.Fs } {
+    let tool = opendomain.core.to_lower_ascii(tool_in.trim())
+    let q = q_in.trim()
+    let opt = opt_in.trim()
+    let t0 = std.perf.now_ns()
+
+    match tool {
+        // ---- Pure Offline Valuation, Naming, Network, Parsers ----
+        "pronounce" => analyze_pronounce(q)
+        "appraise" => appraise_domain(q)
+        "combos" => generate_combos(q)
+        "synonyms" => expand_synonyms(q)
+        "short-scan" => generate_short_cvcv(q)
+        "homoglyphs" => generate_homoglyphs(q)
+        "cidr-split" => split_cidr(q)
+        "cidr-contains" => cidr_contains(q)
+        "ip-range" => ip_representations(q)
+        "ipv6-expand" => expand_ipv6(q)
+        "url-parse" => parse_url_tool(q)
+        "defang" => defang_ioc(q)
+        "extract-ips" => extract_ips_tool(q)
+        "extract-emails" => extract_emails_tool(q)
+        "normalize" => normalize_bulk_tool(q)
+
+        "reserved" => {
+            let r = opendomain.reserved.check_domain(q)
+            ToolRunOutput {
+                tool: "reserved", category: "Registration", target: r.domain.clone(),
+                status: if r.reserved { "reserved" } else { "eligible" },
+                headline: if r.reserved { "${r.domain} is RESERVED (${r.rule}: ${r.reason})" } else { "${r.domain} is not locked by ICANN Spec 5" },
+                score: -1, grade: "",
+                fields: [GenericKv { key: "reserved", value: "${r.reserved}" }, GenericKv { key: "rule", value: r.rule }, GenericKv { key: "reason", value: r.reason }],
+                items: [], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "tld" => {
+            let info = opendomain.core.tld_info(q)
+            ToolRunOutput {
+                tool: "tld", category: "Registration", target: ".${info.tld}", status: "ok",
+                headline: ".${info.tld} (${info.kind}) operated by ${info.registry}",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "registry", value: info.registry },
+                    GenericKv { key: "rdap", value: info.rdap_url },
+                    GenericKv { key: "whois", value: info.whois_server },
+                    GenericKv { key: "redemption", value: "${info.redemption_days}d" },
+                    GenericKv { key: "pending_delete", value: "${info.pending_delete_days}d" },
+                ],
+                items: [info.notes], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "tld-list" => {
+            let tlds = opendomain.dotdb.load_iana_tlds_in(cdir, now_days)
+            let sld2 = opendomain.dotdb.load_psl_sld2_in(cdir, now_days)
+            let sample: Vec<str> = []
+            let needle = opendomain.core.to_lower_ascii(q)
+            for t in tlds {
+                if (needle.len() == 0 || t.contains(needle)) && sample.len() < 60 { sample.push(".$t") }
+            }
+            for s in sld2 {
+                if (needle.len() == 0 || s.contains(needle)) && sample.len() < 80 { sample.push(".$s") }
+            }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "tld-list", category: "Registration", target: if q.len() > 0 { q } else { "all" }, status: "ok",
+                headline: "${tlds.len()} IANA TLDs + ${sld2.len()} Mozilla PSL second-level suffixes (${tlds.len() + sld2.len()} total)",
+                score: -1, grade: "",
+                fields: [GenericKv { key: "iana_tlds", value: "${tlds.len()}" }, GenericKv { key: "psl_sld2", value: "${sld2.len()}" }],
+                items: sample, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "psl" => {
+            let p = opendomain.core.split_psl(q)
+            ToolRunOutput {
+                tool: "psl", category: "Parsers & Hygiene", target: q, status: if p.valid { "ok" } else { "invalid" },
+                headline: "Apex: ${p.apex} (SLD: ${p.sld}, eTLD: .${p.tld})", score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "apex", value: p.apex },
+                    GenericKv { key: "subdomain", value: p.subdomain },
+                    GenericKv { key: "sld", value: p.sld },
+                    GenericKv { key: "tld", value: p.tld },
+                    GenericKv { key: "ascii", value: p.ascii },
+                ],
+                items: [], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "punycode" | "idn" => {
+            let p = opendomain.core.punycode_convert(q)
+            ToolRunOutput {
+                tool: "punycode", category: "Parsers & Hygiene", target: q, status: "ok",
+                headline: "${p.unicode} <-> ${p.ascii} (IDN=${p.is_idn})", score: -1, grade: "",
+                fields: [GenericKv { key: "ascii", value: p.ascii }, GenericKv { key: "unicode", value: p.unicode }, GenericKv { key: "is_idn", value: "${p.is_idn}" }],
+                items: [], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "cidr" => {
+            let c = opendomain.core.parse_cidr(q) catch {
+                std.Malformed { .. } => return ToolRunOutput {
+                    tool: "cidr", category: "Hosting & Network", target: q, status: "error",
+                    headline: "Invalid CIDR: $q", score: -1, grade: "", fields: [], items: [], warnings: [], elapsed_ms: 0,
+                }
+            }
+            ToolRunOutput {
+                tool: "cidr", category: "Hosting & Network", target: q, status: "ok",
+                headline: "${c.network}/${c.prefix} (${c.usable_hosts} usable hosts, ${c.scope})", score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "network", value: c.network },
+                    GenericKv { key: "broadcast", value: c.broadcast },
+                    GenericKv { key: "netmask", value: c.netmask },
+                    GenericKv { key: "range", value: "${c.first_host} .. ${c.last_host}" },
+                    GenericKv { key: "scope", value: c.scope },
+                ],
+                items: [], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "hack" => {
+            let hs = opendomain.core.generate_domain_hacks(q)
+            let items: Vec<str> = []
+            for h in hs { items.push("${h.domain} (.${h.tld})") }
+            ToolRunOutput {
+                tool: "hack", category: "Aftermarket & Naming", target: q, status: "ok",
+                headline: "Found ${items.len()} domain hack(s) for '$q'", score: -1, grade: "",
+                fields: [GenericKv { key: "matches", value: "${items.len()}" }], items: items, warnings: [], elapsed_ms: 0,
+            }
+        }
+        "brand" => {
+            let cands = opendomain.core.generate_brand_candidates(q, [])
+            ToolRunOutput {
+                tool: "brand", category: "Aftermarket & Naming", target: q, status: "ok",
+                headline: "Generated ${cands.len()} brandable candidates for '$q'", score: -1, grade: "",
+                fields: [GenericKv { key: "candidates", value: "${cands.len()}" }], items: cands, warnings: [], elapsed_ms: 0,
+            }
+        }
+        "twist" => {
+            let perms = opendomain.core.generate_permutations(q, 50)
+            let items: Vec<str> = []
+            for p in perms { items.push("[${p.fuzzer}] ${p.domain}") }
+            ToolRunOutput {
+                tool: "twist", category: "Recon & Brand", target: q, status: "ok",
+                headline: "Generated ${items.len()} typosquatting & lookalike variants for $q", score: -1, grade: "",
+                fields: [GenericKv { key: "variants", value: "${items.len()}" }], items: items, warnings: [], elapsed_ms: 0,
+            }
+        }
+        "extract" => {
+            let ds = opendomain.core.extract_domains(q, opt == "apex")
+            ToolRunOutput {
+                tool: "extract", category: "Parsers & Hygiene", target: "text", status: "ok",
+                headline: "Extracted ${ds.len()} unique domains", score: -1, grade: "",
+                fields: [GenericKv { key: "count", value: "${ds.len()}" }], items: ds, warnings: [], elapsed_ms: 0,
+            }
+        }
+        "spf-gen" => {
+            let rec = opendomain.core.generate_spf_record(q.split(","), [], if opt.len() > 0 { opt } else { "~all" })
+            ToolRunOutput {
+                tool: "spf-gen", category: "Email Security", target: q, status: "ok",
+                headline: rec.clone(), score: -1, grade: "",
+                fields: [GenericKv { key: "record", value: rec.clone() }], items: [rec], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "dmarc-gen" => {
+            let rec = opendomain.core.generate_dmarc_record(if opt.len() > 0 { opt } else { "reject" }, q, "", 100)
+            ToolRunOutput {
+                tool: "dmarc-gen", category: "Email Security", target: q, status: "ok",
+                headline: rec.clone(), score: -1, grade: "",
+                fields: [GenericKv { key: "record", value: rec.clone() }], items: [rec], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "disposable" => {
+            let d = opendomain.core.normalize_domain(q)
+            let is_d = opendomain.core.is_disposable_domain(d)
+            ToolRunOutput {
+                tool: "disposable", category: "Email Security", target: d.clone(),
+                status: if is_d { "disposable" } else { "clean" },
+                headline: if is_d { "$d is a known disposable / burner inbox domain" } else { "$d is not on the disposable inbox list" },
+                score: if is_d { 0 } else { 100 }, grade: if is_d { "F" } else { "A+" },
+                fields: [GenericKv { key: "disposable", value: "$is_d" }], items: [], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "zone" => {
+            let sample_zone = if q == "sample" || !q.contains("\n") {
+                "$$ORIGIN open-domain.com.\n$$TTL 300\n@ IN SOA ns1.open-domain.com. hostmaster.open-domain.com. 1 7200 900 1209600 300\n@ IN NS ns1.open-domain.com.\n@ IN A 203.0.113.10\n"
+            } else { q }
+            let zv = opendomain.core.validate_zone(sample_zone)
+            let warns: Vec<str> = []
+            for iss in zv.issues { warns.push("L${iss.line} [${iss.severity}] ${iss.message}") }
+            ToolRunOutput {
+                tool: "zone", category: "DNS & Zones", target: zv.origin.clone(),
+                status: if zv.valid { "valid" } else { "invalid" },
+                headline: "Zone valid=${zv.valid} (${zv.record_count} records, ${warns.len()} issues)", score: -1, grade: "",
+                fields: [GenericKv { key: "origin", value: zv.origin }, GenericKv { key: "ttl", value: zv.default_ttl }, GenericKv { key: "records", value: "${zv.record_count}" }],
+                items: [], warnings: warns, elapsed_ms: 0,
+            }
+        }
+
+        // ---- Live Network Tools ----
+        "dns-all" => dns_all_tool(q)
+        "sub-probe" => sub_probe_tool(q)
+        "takeover" => takeover_check_tool(q)
+        "doh-bench" => doh_bench_tool(q)
+        "well-known" => well_known_probe_tool(q)
+        "csp" => csp_audit_tool(q)
+        "robots" => robots_ai_tool(q)
+        "spf-tree" => spf_tree_tool(q)
+        "mta-sts" => mta_sts_tool(q)
+        "zone-gen" => zone_gen_tool(q)
+
+        "dnssec" => {
+            let a_q = opendomain.dns.query(q, "A", "cloudflare")
+            let ds = opendomain.dns.query_values(q, "DS", "cloudflare")
+            let dk = opendomain.dns.query_values(q, "DNSKEY", "cloudflare")
+            let ok = a_q.ad_dnssec || ds.len() > 0 || dk.len() > 0
+            let items: Vec<str> = []
+            for v in ds { items.push("DS: $v") }
+            for v in dk { items.push("DNSKEY: $v") }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "dnssec", category: "DNS & Zones", target: q, status: if ok { "signed" } else { "unsigned" },
+                headline: if ok { "DNSSEC validated (AD=${a_q.ad_dnssec}, DS=${ds.len()}, DNSKEY=${dk.len()})" } else { "DNSSEC is not enabled on $q" },
+                score: if ok { 100 } else { 0 }, grade: if ok { "A+" } else { "F" },
+                fields: [GenericKv { key: "ad_flag", value: "${a_q.ad_dnssec}" }, GenericKv { key: "ds_records", value: "${ds.len()}" }, GenericKv { key: "dnskey_records", value: "${dk.len()}" }],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "soa" => {
+            let vals = opendomain.dns.query_values(q, "SOA", "cloudflare")
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let fields: Vec<GenericKv> = []
+            if vals.len() > 0 {
+                let toks = vals[0].split(" ")
+                if toks.len() >= 7 {
+                    fields.push(GenericKv { key: "mname", value: toks[0].clone() })
+                    fields.push(GenericKv { key: "rname", value: toks[1].clone() })
+                    fields.push(GenericKv { key: "serial", value: toks[2].clone() })
+                    fields.push(GenericKv { key: "refresh", value: "${toks[3]}s" })
+                    fields.push(GenericKv { key: "retry", value: "${toks[4]}s" })
+                    fields.push(GenericKv { key: "expire", value: "${toks[5]}s" })
+                    fields.push(GenericKv { key: "minimum_ttl", value: "${toks[6]}s" })
+                }
+            }
+            ToolRunOutput {
+                tool: "soa", category: "DNS & Zones", target: q, status: if vals.len() > 0 { "ok" } else { "missing" },
+                headline: if vals.len() > 0 { vals[0].clone() } else { "No SOA record found" },
+                score: -1, grade: "", fields: fields, items: vals, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "caa" => {
+            let vals = opendomain.dns.query_values(q, "CAA", "cloudflare")
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "caa", category: "DNS & Zones", target: q, status: if vals.len() > 0 { "protected" } else { "unrestricted" },
+                headline: if vals.len() > 0 { "${vals.len()} CAA certificate issuer policy record(s) enforced" } else { "No CAA policy set (any public CA may issue certificates)" },
+                score: if vals.len() > 0 { 100 } else { 50 }, grade: if vals.len() > 0 { "A+" } else { "C" },
+                fields: [GenericKv { key: "caa_records", value: "${vals.len()}" }], items: vals, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "cname-chain" => {
+            let cur = opendomain.core.domain_to_ascii(q)
+            let hops: Vec<str> = []
+            for _ in 0..8 {
+                let cs = opendomain.dns.query_values(cur, "CNAME", "cloudflare")
+                if cs.len() == 0 { break }
+                let next = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(cs[0]))
+                hops.push("$cur -> $next")
+                cur = next
+            }
+            let ips = opendomain.dns.query_values(cur, "A", "cloudflare")
+            for ip in ips { hops.push("$cur -> A $ip") }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "cname-chain", category: "DNS & Zones", target: q, status: "ok",
+                headline: "Final target: $cur (${hops.len()} hop/address entries)", score: -1, grade: "",
+                fields: [GenericKv { key: "terminal_host", value: cur }, GenericKv { key: "final_ips", value: "${ips.len()}" }],
+                items: hops, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "srv" => {
+            let d = opendomain.core.domain_to_ascii(q)
+            let probes: Vec<str> = ["_autodiscover._tcp", "_caldavs._tcp", "_carddavs._tcp", "_imaps._tcp", "_submission._tcp", "_sip._tls", "_xmpp-client._tcp", "_matrix._tcp"]
+            let found: Vec<str> = []
+            for pr in probes {
+                let fq = "$pr.$d"
+                let vs = opendomain.dns.query_values(fq, "SRV", "cloudflare")
+                for v in vs { found.push("$fq -> $v") }
+            }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "srv", category: "DNS & Zones", target: d, status: "ok",
+                headline: "Found ${found.len()} active SRV service records", score: -1, grade: "",
+                fields: [GenericKv { key: "probed", value: "${probes.len()}" }, GenericKv { key: "found", value: "${found.len()}" }],
+                items: found, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "https-rr" => {
+            let https_v = opendomain.dns.query_values(q, "HTTPS", "cloudflare")
+            let svcb_v = opendomain.dns.query_values(q, "SVCB", "cloudflare")
+            let items: Vec<str> = []
+            for v in https_v { items.push("HTTPS: $v") }
+            for v in svcb_v { items.push("SVCB: $v") }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "https-rr", category: "DNS & Zones", target: q, status: if items.len() > 0 { "ok" } else { "none" },
+                headline: "${items.len()} HTTPS/SVCB record(s) (HTTP/3 & ECH signaling)", score: -1, grade: "",
+                fields: [GenericKv { key: "https_records", value: "${https_v.len()}" }, GenericKv { key: "svcb_records", value: "${svcb_v.len()}" }],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "wildcard" => {
+            let is_wc = opendomain.dns.has_wildcard_dns(q)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "wildcard", category: "DNS & Zones", target: q, status: if is_wc { "wildcard" } else { "no-wildcard" },
+                headline: if is_wc { "Wildcard DNS (*) is ACTIVE on $q" } else { "No wildcard catch-all DNS detected on $q" },
+                score: -1, grade: "", fields: [GenericKv { key: "wildcard", value: "$is_wc" }], items: [], warnings: [], elapsed_ms: ms,
+            }
+        }
+        "ttl" => {
+            let aq = opendomain.dns.query(q, "A", "cloudflare")
+            let nsq = opendomain.dns.query(q, "NS", "cloudflare")
+            let mxq = opendomain.dns.query(q, "MX", "cloudflare")
+            let items: Vec<str> = []
+            let warns: Vec<str> = []
+            if aq.answers.len() > 0 {
+                let t = aq.answers[0].ttl
+                items.push("A TTL: ${t}s")
+                if t > 3600 { warns.push("A record TTL (${t}s) > 1 hour; lower to 300s before migration") }
+            }
+            if nsq.answers.len() > 0 { items.push("NS TTL: ${nsq.answers[0].ttl}s") }
+            if mxq.answers.len() > 0 { items.push("MX TTL: ${mxq.answers[0].ttl}s") }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "ttl", category: "DNS & Zones", target: q, status: if warns.len() == 0 { "ready" } else { "high-ttl" },
+                headline: if warns.len() == 0 { "Migration-ready TTL profile on $q" } else { "High TTL detected on $q" },
+                score: -1, grade: "", fields: [GenericKv { key: "warnings", value: "${warns.len()}" }], items: items, warnings: warns, elapsed_ms: ms,
+            }
+        }
+        "ns-health" => {
+            let (ns, is_nx, _) = opendomain.dns.query_ns_clean(q)
+            let prov = if ns.len() > 0 { opendomain.hosting.dns_provider_for_ns(ns[0]) } else { "" }
+            let warns: Vec<str> = []
+            if is_nx || ns.len() == 0 { warns.push("No delegated nameservers found") }
+            else if ns.len() < 2 { warns.push("Single nameserver detected (RFC 2182 recommends >= 2)") }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "ns-health", category: "DNS & Zones", target: q, status: if warns.len() == 0 { "healthy" } else { "warning" },
+                headline: "${ns.len()} nameservers (${if prov.len() > 0 { prov } else { "custom DNS" }})",
+                score: if ns.len() >= 2 { 100 } else { 40 }, grade: if ns.len() >= 2 { "A+" } else { "D" },
+                fields: [GenericKv { key: "ns_count", value: "${ns.len()}" }, GenericKv { key: "provider", value: prov }],
+                items: ns, warnings: warns, elapsed_ms: ms,
+            }
+        }
+        "tls-rpt" => {
+            let vs = opendomain.dns.query_txt_clean("_smtp._tls.${opendomain.core.domain_to_ascii(q)}", "cloudflare")
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "tls-rpt", category: "Email Security", target: q, status: if vs.len() > 0 { "ok" } else { "missing" },
+                headline: if vs.len() > 0 { vs[0].clone() } else { "No SMTP TLS-RPT (_smtp._tls) record found" },
+                score: if vs.len() > 0 { 100 } else { 0 }, grade: if vs.len() > 0 { "A+" } else { "F" },
+                fields: [GenericKv { key: "present", value: "${vs.len() > 0}" }], items: vs, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "bimi" => {
+            let vs = opendomain.dns.query_txt_clean("default._bimi.${opendomain.core.domain_to_ascii(q)}", "cloudflare")
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "bimi", category: "Email Security", target: q, status: if vs.len() > 0 { "ok" } else { "missing" },
+                headline: if vs.len() > 0 { vs[0].clone() } else { "No BIMI (default._bimi) record found" },
+                score: if vs.len() > 0 { 100 } else { 0 }, grade: if vs.len() > 0 { "A+" } else { "F" },
+                fields: [GenericKv { key: "present", value: "${vs.len() > 0}" }], items: vs, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "dane" => {
+            let d = opendomain.core.domain_to_ascii(q)
+            let mxs = opendomain.dns.query_values(d, "MX", "cloudflare")
+            let items: Vec<str> = []
+            for m in mxs {
+                let toks = m.trim().split(" ")
+                let host = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(if toks.len() >= 2 { toks[1] } else { toks[0] }))
+                let tlsas = opendomain.dns.query_values("_25._tcp.$host", "TLSA", "cloudflare")
+                for tv in tlsas { items.push("_25._tcp.$host -> $tv") }
+            }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "dane", category: "Email Security", target: d, status: if items.len() > 0 { "ok" } else { "none" },
+                headline: if items.len() > 0 { "${items.len()} DANE/TLSA SMTP certificate pinning record(s) found" } else { "No DANE/TLSA records found on MX hosts" },
+                score: if items.len() > 0 { 100 } else { 0 }, grade: if items.len() > 0 { "A+" } else { "F" },
+                fields: [GenericKv { key: "mx_checked", value: "${mxs.len()}" }, GenericKv { key: "tlsa_records", value: "${items.len()}" }],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "asn" => {
+            let raw = opendomain.core.to_lower_ascii(q).replace("as", "")
+            let txts = opendomain.dns.query_txt_clean("AS$raw.asn.cymru.com", "google")
+            let name = if txts.len() > 0 { opendomain.hosting.parse_cymru_asname(txts[0]) } else { "" }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "asn", category: "Hosting & Network", target: "AS$raw", status: if txts.len() > 0 { "ok" } else { "missing" },
+                headline: if txts.len() > 0 { "AS$raw -> $name" } else { "ASN AS$raw not found via Team Cymru" },
+                score: -1, grade: "", fields: [GenericKv { key: "asn", value: "AS$raw" }, GenericKv { key: "org", value: name }],
+                items: txts, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "ip" | "bgp" | "ip-rdap" => {
+            let info = opendomain.web.lookup_ip_asn(q)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: tool, category: "Hosting & Network", target: q, status: if info.error.len() == 0 { "ok" } else { "error" },
+                headline: "${info.ip} -> ${info.asn} ${info.org} [${info.country}] (${info.cidr})", score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "ip", value: info.ip },
+                    GenericKv { key: "asn", value: info.asn },
+                    GenericKv { key: "org", value: info.org },
+                    GenericKv { key: "prefix", value: info.cidr },
+                    GenericKv { key: "country", value: info.country },
+                    GenericKv { key: "ptr", value: info.ptr },
+                ],
+                items: [], warnings: if info.error.len() > 0 { [info.error] } else { [] }, elapsed_ms: ms,
+            }
+        }
+        "ptr" => {
+            let r = opendomain.dns.reverse_ptr(q)
+            let items: Vec<str> = []
+            for a in r.answers { items.push(a.data.clone()) }
+            ToolRunOutput {
+                tool: "ptr", category: "Hosting & Network", target: q, status: r.status_name,
+                headline: if items.len() > 0 { "PTR: ${items[0]}" } else { "No PTR record for $q" },
+                score: -1, grade: "", fields: [GenericKv { key: "arpa", value: r.domain }], items: items, warnings: [], elapsed_ms: r.latency_ms,
+            }
+        }
+        "cdn" => {
+            let h = opendomain.hosting.lookup(q)
+            ToolRunOutput {
+                tool: "cdn", category: "Hosting & Network", target: h.host.clone(), status: "ok",
+                headline: if h.cdn_name.len() > 0 { "CDN: ${h.cdn_name} (origin_masked=${h.origin_masked})" } else { "No CDN/WAF detected (direct origin: ${h.provider_name})" },
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "cdn", value: if h.cdn_name.len() > 0 { h.cdn_name } else { "none" } },
+                    GenericKv { key: "origin_masked", value: "${h.origin_masked}" },
+                    GenericKv { key: "platform", value: h.provider_name },
+                ],
+                items: h.notes, warnings: [], elapsed_ms: h.elapsed_ms,
+            }
+        }
+        "web" | "headers" | "tech" | "meta" | "redirects" | "llms" | "sitemap" | "security-txt" | "cors" | "cookies" => {
+            let w = opendomain.web.inspect_web(q, true)
+            let items: Vec<str> = []
+            for sh in w.security_headers {
+                items.push("${if sh.present { "[PASS]" } else { "[MISS]" }} ${sh.name}${if sh.present { ": ${sh.value}" } else { "" }}")
+            }
+            for hop in w.redirects {
+                items.push("HOP ${hop.status}: ${hop.url} -> ${hop.location}")
+            }
+            ToolRunOutput {
+                tool: tool, category: "Web & Security", target: w.domain.clone(), status: w.site_state.clone(),
+                headline: "${w.domain} HTTP ${w.final_status} | Headers ${w.headers_score}/100 | Stack: ${if w.tech_signals.len() > 0 { std.text.join(w.tech_signals, ", ") } else { w.server_header }}",
+                score: w.headers_score.to_i64(), grade: opendomain.mail.score_to_grade(w.headers_score),
+                fields: [
+                    GenericKv { key: "final_url", value: w.final_url },
+                    GenericKv { key: "title", value: w.title },
+                    GenericKv { key: "server", value: w.server_header },
+                    GenericKv { key: "robots_txt", value: "${w.has_robots_txt}" },
+                    GenericKv { key: "sitemap_xml", value: "${w.has_sitemap_xml}" },
+                    GenericKv { key: "llms_txt", value: "${w.has_llms_txt}" },
+                    GenericKv { key: "security_txt", value: "${w.has_security_txt}" },
+                ],
+                items: items, warnings: if w.error.len() > 0 { [w.error] } else { [] }, elapsed_ms: w.ttfb_ms,
+            }
+        }
+        "age" | "registrar" | "epp" | "drop" | "phase" | "rdap" | "whois" | "rdap-raw" => {
+            let r = opendomain.rdap.lookup_in(q, now_days, cdir)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let items: Vec<str> = []
+            for e in r.epp_statuses { items.push("EPP: $e") }
+            for n in r.nameservers { items.push("NS: $n") }
+            ToolRunOutput {
+                tool: tool, category: "Registration", target: r.domain.clone(), status: r.phase.key.clone(),
+                headline: "${r.domain}: ${r.phase.label} | Registrar: ${if r.registrar.len() > 0 { r.registrar.clone() } else { "-" }} | Age: ${r.age_days}d",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "phase", value: r.phase.label },
+                    GenericKv { key: "registrar", value: r.registrar },
+                    GenericKv { key: "created", value: r.created_at },
+                    GenericKv { key: "expires", value: r.expires_at },
+                    GenericKv { key: "age_days", value: "${r.age_days}" },
+                    GenericKv { key: "days_left", value: "${r.days_until_expiry}" },
+                    GenericKv { key: "drop_window", value: if r.phase.drop_from.len() > 0 { "${r.phase.drop_from} .. ${r.phase.drop_by}" } else { "(n/a)" } },
+                ],
+                items: items, warnings: if r.error.len() > 0 { [r.error] } else { [] }, elapsed_ms: ms,
+            }
+        }
+        "afternic" | "sedo" | "lander" | "parking" | "aftermarket" => {
+            let a = opendomain.aftermarket.detect(q)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let items: Vec<str> = []
+            for l in a.listings {
+                let p = if l.price_usd > 0 { "$$${l.price_usd} (${l.kind})" } else { l.kind.clone() }
+                items.push("[${l.name}] $p -- ${l.evidence} (${l.url})")
+            }
+            ToolRunOutput {
+                tool: tool, category: "Aftermarket & Naming", target: a.domain.clone(),
+                status: if a.for_sale { "for-sale" } else { "not-listed" },
+                headline: if a.for_sale { "${a.domain} FOR SALE${if a.cheapest_usd > 0 { " (cheapest $$${a.cheapest_usd})" } else { "" }}" } else { "${a.domain}: no public aftermarket listing found" },
+                score: -1, grade: "",
+                fields: [GenericKv { key: "for_sale", value: "${a.for_sale}" }, GenericKv { key: "cheapest_usd", value: if a.cheapest_usd > 0 { "$$${a.cheapest_usd}" } else { "-" } }],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "drop-score" | "archive" | "wayback-urls" => {
+            let wb = opendomain.web.check_wayback(q)
+            let app = appraise_domain(q)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let adj = if wb.risk_level == "high" { app.score - 35 } else if wb.risk_level == "medium" { app.score - 15 } else { app.score }
+            if adj < 0 { adj = 0 }
+            ToolRunOutput {
+                tool: tool, category: "Recon & Brand", target: wb.domain.clone(), status: wb.risk_level.clone(),
+                headline: "${wb.domain}: ${wb.total_snapshots} Wayback snapshots (${wb.first_seen} .. ${wb.last_seen}), spam risk=${wb.risk_level}",
+                score: adj, grade: opendomain.mail.score_to_grade(adj.to_u64()),
+                fields: [
+                    GenericKv { key: "snapshots", value: "${wb.total_snapshots}" },
+                    GenericKv { key: "first_seen", value: wb.first_seen },
+                    GenericKv { key: "last_seen", value: wb.last_seen },
+                    GenericKv { key: "spam_risk", value: wb.risk_level },
+                ],
+                items: wb.sample_urls, warnings: wb.spam_signals, elapsed_ms: ms,
+            }
+        }
+        "subs" | "ct-certs" => {
+            let s = opendomain.web.find_subdomains(q, 100)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: tool, category: "Recon & Brand", target: s.domain.clone(), status: "ok",
+                headline: "Discovered ${s.count} Certificate Transparency hostnames via crt.sh", score: -1, grade: "",
+                fields: [GenericKv { key: "source", value: s.source }, GenericKv { key: "count", value: "${s.count}" }],
+                items: s.subdomains, warnings: if s.error.len() > 0 { [s.error] } else { [] }, elapsed_ms: ms,
+            }
+        }
+        "mx" | "spf" | "dmarc" | "dkim" | "rbl" | "mail" => {
+            let m = opendomain.mail.audit_mail(q, [])
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let items: Vec<str> = []
+            for mx in m.mx_records { items.push("MX: $mx") }
+            if m.spf.raw.len() > 0 { items.push("SPF: ${m.spf.raw}") }
+            if m.dmarc.raw.len() > 0 { items.push("DMARC: ${m.dmarc.raw}") }
+            for dk in m.dkim_hits { items.push("DKIM (${dk.selector}): ${dk.key_type}") }
+            ToolRunOutput {
+                tool: tool, category: "Email Security", target: m.domain.clone(), status: "ok",
+                headline: "${m.domain} Email Grade ${m.grade} (${m.score}/100) | SPF ${m.spf.lookup_count}/10 | DMARC p=${m.dmarc.policy}",
+                score: m.score.to_i64(), grade: m.grade,
+                fields: [
+                    GenericKv { key: "mx_count", value: "${m.mx_records.len()}" },
+                    GenericKv { key: "spf_lookups", value: "${m.spf.lookup_count}/10" },
+                    GenericKv { key: "dmarc_policy", value: m.dmarc.policy },
+                    GenericKv { key: "dkim_found", value: "${m.dkim_hits.len()}" },
+                ],
+                items: items, warnings: m.spf.warnings, elapsed_ms: ms,
+            }
+        }
+        "brand-watch" => {
+            let tlds: Vec<str> = ["com", "net", "org", "io", "ai", "co", "app", "dev", "id", "co.id", "my.id", "uk", "de", "xyz", "me", "sh", "st", "gg"]
+            let res = opendomain.dotdb.scan_in(q, "custom", tlds, false, now_days, cdir)
+            let pct = if res.checked_tlds > 0 { (res.taken_count * 100) / res.checked_tlds } else { 0 }
+            let items: Vec<str> = []
+            for it in res.items { items.push("[${it.status}] ${it.domain}") }
+            ToolRunOutput {
+                tool: "brand-watch", category: "Recon & Brand", target: res.keyword.clone(), status: "ok",
+                headline: "Brand '${res.keyword}': ${res.taken_count}/${res.checked_tlds} core extensions taken ($pct%)",
+                score: pct.to_i64(), grade: opendomain.mail.score_to_grade(pct),
+                fields: [GenericKv { key: "taken", value: "${res.taken_count}" }, GenericKv { key: "open", value: "${res.available_count}" }],
+                items: items, warnings: [], elapsed_ms: res.elapsed_ms,
+            }
+        }
+        "check" => {
+            let items: Vec<str> = []
+            let open_c: u64 = 0
+            let taken_c: u64 = 0
+            let res_c: u64 = 0
+            for raw_d in q.replace(" ", ",").split(",") {
+                let d = opendomain.core.normalize_domain(raw_d)
+                if d.len() == 0 || items.len() >= 12 { continue }
+                let r = opendomain.rdap.lookup_in(d, now_days, cdir)
+                if r.reserved {
+                    res_c += 1
+                    items.push("[RESERVED] ${r.domain} (${r.reserved_reason})")
+                } else if r.available {
+                    open_c += 1
+                    items.push("[OPEN] ${r.domain}")
+                } else {
+                    taken_c += 1
+                    items.push("[TAKEN] ${r.domain} (${r.phase.label}${if r.registrar.len() > 0 { ", ${r.registrar}" } else { "" }})")
+                }
+            }
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "check", category: "Registration", target: q, status: "ok",
+                headline: "Checked ${items.len()} domains: $open_c open, $taken_c taken, $res_c reserved",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "open", value: "$open_c" },
+                    GenericKv { key: "taken", value: "$taken_c" },
+                    GenericKv { key: "reserved", value: "$res_c" },
+                ],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "dotdb" => {
+            let mode = if opt == "all" { "all" } else { "fast" }
+            let res = opendomain.dotdb.scan_in(q, mode, [], true, now_days, cdir)
+            let items: Vec<str> = []
+            for d in res.taken {
+                if items.len() < 120 { items.push("[TAKEN] $d") }
+            }
+            for h in res.hacks {
+                items.push("[HACK:${h.status}] ${h.domain}")
+            }
+            ToolRunOutput {
+                tool: "dotdb", category: "Aftermarket & Naming", target: res.keyword.clone(), status: "ok",
+                headline: "${res.keyword}: ${res.taken_count} taken / ${res.checked_tlds} TLDs (${res.available_count} open, ${res.reserved_count} Spec 5 locked)",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "mode", value: res.mode },
+                    GenericKv { key: "taken", value: "${res.taken_count}" },
+                    GenericKv { key: "available", value: "${res.available_count}" },
+                    GenericKv { key: "rdap_caught_no_ns", value: "${res.rdap_confirmed_count}" },
+                    GenericKv { key: "hacks", value: "${res.hacks.len()}" },
+                ],
+                items: items, warnings: [], elapsed_ms: res.elapsed_ms,
+            }
+        }
+        "dns" => {
+            let rt = if opt.len() > 0 { opt } else { "A" }
+            let r = opendomain.dns.query(q, rt, "cloudflare")
+            let items: Vec<str> = []
+            for a in r.answers { items.push("${a.rtype}  TTL=${a.ttl}  ${a.data}") }
+            ToolRunOutput {
+                tool: "dns", category: "DNS & Zones", target: r.domain.clone(), status: r.status_name.clone(),
+                headline: "${r.domain} ${r.rtype}: ${r.answers.len()} record(s) via ${r.resolver} (${r.latency_ms}ms)",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "status", value: r.status_name },
+                    GenericKv { key: "dnssec_ad", value: "${r.ad_dnssec}" },
+                    GenericKv { key: "resolver", value: r.resolver },
+                ],
+                items: items, warnings: if r.error.len() > 0 { [r.error] } else { [] }, elapsed_ms: r.latency_ms,
+            }
+        }
+        "prop" => {
+            let rt = if opt.len() > 0 { opt } else { "A" }
+            let pr = opendomain.dns.propagation(q, rt)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let items: Vec<str> = []
+            for r in pr.results {
+                let vals = if r.values.len() > 0 { std.text.join(r.values, ", ") } else { "(none)" }
+                items.push("[${r.state}] ${r.resolver}: $vals (${r.latency_ms}ms)")
+            }
+            ToolRunOutput {
+                tool: "prop", category: "DNS & Zones", target: pr.domain.clone(),
+                status: if pr.consistent { "consistent" } else { "propagating" },
+                headline: "${pr.domain} ${pr.rtype}: ${pr.percent}% synced (${pr.match_count}/${pr.resolvers_checked} global resolvers)",
+                score: pr.percent.to_i64(), grade: opendomain.mail.score_to_grade(pr.percent),
+                fields: [
+                    GenericKv { key: "consistent", value: "${pr.consistent}" },
+                    GenericKv { key: "expected", value: std.text.join(pr.expected, ", ") },
+                    GenericKv { key: "resolvers", value: "${pr.resolvers_checked}" },
+                ],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "diff" => {
+            let dr = opendomain.dns.diff_resolvers(q, "cloudflare", "google")
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            let items: Vec<str> = []
+            for d in dr.diffs {
+                items.push("[${d.status}] ${d.rtype}: CF=${std.text.join(d.left_values, ",")} | GG=${std.text.join(d.right_values, ",")}")
+            }
+            ToolRunOutput {
+                tool: "diff", category: "DNS & Zones", target: dr.domain.clone(),
+                status: if dr.identical { "identical" } else { "diff" },
+                headline: if dr.identical { "${dr.domain}: Cloudflare and Google DNS match across all 7 record types" } else { "${dr.domain}: Differences detected between Cloudflare and Google resolvers" },
+                score: -1, grade: "",
+                fields: [GenericKv { key: "identical", value: "${dr.identical}" }, GenericKv { key: "compared", value: "Cloudflare vs Google" }],
+                items: items, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "site" => {
+            let s = opendomain.site.classify(q)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "site", category: "Web & Security", target: s.domain.clone(), status: s.state.clone(),
+                headline: "${s.domain}: ${s.state} (HTTP ${s.http_status}) -- ${s.why}",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "state", value: s.state },
+                    GenericKv { key: "http_status", value: "${s.http_status}" },
+                    GenericKv { key: "title", value: s.title },
+                    GenericKv { key: "final_host", value: s.final_host },
+                ],
+                items: s.nameservers, warnings: [], elapsed_ms: ms,
+            }
+        }
+        "hosting" => {
+            let h = opendomain.hosting.lookup(q)
+            let items: Vec<str> = []
+            for ip in h.ips {
+                items.push("${ip.ip}  AS${ip.asn}  [${ip.country}]  ${ip.prefix}  ${ip.network_owner}")
+            }
+            for sig in h.signals {
+                items.push("[${sig.source}] ${sig.detail}")
+            }
+            ToolRunOutput {
+                tool: "hosting", category: "Hosting & Network", target: h.host.clone(), status: "ok",
+                headline: "${h.host}: ${if h.provider_name.len() > 0 { h.provider_name.clone() } else { "Unknown" }}${if h.cdn_name.len() > 0 { " via ${h.cdn_name}" } else { "" }} | DNS: ${h.dns_provider} | Mail: ${h.email_provider}",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "provider", value: h.provider_name },
+                    GenericKv { key: "cdn", value: if h.cdn_name.len() > 0 { h.cdn_name } else { "none" } },
+                    GenericKv { key: "origin_masked", value: "${h.origin_masked}" },
+                    GenericKv { key: "dns_provider", value: h.dns_provider },
+                    GenericKv { key: "email_provider", value: h.email_provider },
+                ],
+                items: items, warnings: [], elapsed_ms: h.elapsed_ms,
+            }
+        }
+        "catalog" => {
+            let cat = catalog()
+            let items: Vec<str> = []
+            for t in cat.tools {
+                items.push("[${t.category}] ${t.id} -- ${t.name}")
+            }
+            ToolRunOutput {
+                tool: "catalog", category: "DevOps & Servers", target: "all", status: "ok",
+                headline: "Open-Domain v${cat.version}: ${cat.total_tools} tools (${cat.zero_key_tools} zero-key + ${cat.exa_layer_tools} optional Exa Layer 2)",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "total_tools", value: "${cat.total_tools}" },
+                    GenericKv { key: "zero_key_tools", value: "${cat.zero_key_tools}" },
+                    GenericKv { key: "exa_layer_tools", value: "${cat.exa_layer_tools}" },
+                    GenericKv { key: "categories", value: "${cat.categories.len()}" },
+                ],
+                items: items, warnings: [], elapsed_ms: 0,
+            }
+        }
+        "serve" | "dev-dns" | "watch" | "mcp" => {
+            let cmd = match tool {
+                "serve" => "opendomain serve --port 4825 --web ./web/out"
+                "dev-dns" => "opendomain dev-dns --port 5353 --suffix a-i.st"
+                "watch" => "opendomain watch ${if q.len() > 0 { q.clone() } else { "open-domain.com" }}"
+                _ => "opendomain mcp"
+            }
+            ToolRunOutput {
+                tool: tool.clone(), category: "DevOps & Servers", target: if q.len() > 0 { q } else { tool.clone() }, status: "cli-daemon",
+                headline: "Run `$cmd` from your terminal or MCP client",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "command", value: cmd.clone() },
+                    GenericKv { key: "mode", value: "Local Blood native process / stdio MCP" },
+                ],
+                items: [cmd], warnings: [], elapsed_ms: 0,
+            }
+        }
+        "intel" | "history" | "buyers" => {
+            let dom = if q.len() > 0 { q } else { "open-domain.com" }
+            ToolRunOutput {
+                tool: tool.clone(), category: "Exa Web Intel", target: dom.clone(), status: "optional-layer-2",
+                headline: "Optional Exa Layer 2 tool: set EXA_API_KEY and run `opendomain $tool $dom`",
+                score: -1, grade: "",
+                fields: [
+                    GenericKv { key: "provider", value: "Exa (https://exa.ai/oss)" },
+                    GenericKv { key: "env_var", value: "EXA_API_KEY" },
+                    GenericKv { key: "cli", value: "EXA_API_KEY=... opendomain $tool $dom --json" },
+                    GenericKv { key: "mcp_tool", value: "domain_intel_exa" },
+                ],
+                items: [
+                    "Layer 1 (105 tools) works 100% offline/open with zero API keys.",
+                    "Layer 2 (3 tools: intel, history, buyers) activates automatically when EXA_API_KEY is exported.",
+                ],
+                warnings: [], elapsed_ms: 0,
+            }
+        }
+        "audit" => {
+            let a = opendomain.web.full_audit_in(q, now_days, cdir)
+            let ms = (std.perf.now_ns() - t0) / 1_000_000
+            ToolRunOutput {
+                tool: "audit", category: "Web & Security", target: a.domain.clone(), status: "ok",
+                headline: "360 Domain Audit ${a.domain}: Grade ${a.grade} (${a.score}/100)",
+                score: a.score.to_i64(), grade: a.grade,
+                fields: [
+                    GenericKv { key: "registrar", value: a.rdap.registrar },
+                    GenericKv { key: "dnssec", value: "${a.dnssec_valid}" },
+                    GenericKv { key: "mail_grade", value: "${a.mail.grade} (${a.mail.score}/100)" },
+                    GenericKv { key: "web_headers", value: "${a.web.headers_score}/100" },
+                ],
+                items: a.summary_notes, warnings: [], elapsed_ms: ms,
+            }
+        }
+        _ => ToolRunOutput {
+            tool: tool,
+            category: "Unknown",
+            target: q,
+            status: "error",
+            headline: "Unknown tool ID. Run `opendomain catalog` or GET /v1/catalog to list all 108 tools.",
+            score: -1,
+            grade: "",
+            fields: [],
+            items: [],
+            warnings: [],
+            elapsed_ms: 0,
+        }
+    }
+}

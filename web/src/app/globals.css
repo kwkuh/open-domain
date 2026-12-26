@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-arterial: #e5162c;
+  --color-arterial-bright: #ff3b4f;
+  --color-arterial-deep: #9e0b1d;
+  --color-clot: #080608;
+  --color-vein: #14090c;
+  --color-vein-raised: #1c0c10;
+  --color-bone: #f5efe6;
+  --color-serum: #a69994;
+  --color-line: rgba(229, 22, 44, 0.22);
+  --color-line-strong: rgba(229, 22, 44, 0.52);
+
+  --font-display: var(--font-anton), "Anton", Impact, sans-serif;
+  --font-sans: var(--font-sans), "Space Grotesk", system-ui, sans-serif;
+  --font-mono: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: #080608;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: #080608;
+  color: #f5efe6;
+}
+
+.od-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.04;
+  background-image: radial-gradient(rgba(245, 239, 230, 0.65) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+}
+
+.od-stamp-dark {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  color: #f5efe6;
+  font-weight: 700;
+  padding: 0 8px;
+}
+
+.od-stamp-dark::before {
+  content: "";
+  position: absolute;
+  inset: 0.04em -0.22ch;
+  background: #080608;
+  z-index: -1;
+  border-radius: 2px;
+  filter: url(#od-stamp-ink-2);
+}
+
+.od-stamp-crimson {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  color: #080608;
+  font-weight: 700;
+  padding: 2px 10px;
+}
+
+.od-stamp-crimson::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #e5162c;
+  z-index: -1;
+  border-radius: 2px;
+  filter: url(#od-stamp-ink);
+}
+
+.od-arterial-glow {
+  background:
+    radial-gradient(ellipse 760px 480px at 8% 10%, rgba(158, 11, 29, 0.16), transparent 65%),
+    radial-gradient(ellipse 680px 420px at 92% 80%, rgba(229, 22, 44, 0.1), transparent 65%),
+    #080608;
+}
+
+@keyframes od-beat {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  18% { transform: scale(1.45); opacity: 1; }
+  36% { transform: scale(0.95); opacity: 0.72; }
+  52% { transform: scale(1.25); opacity: 1; }
+}
+
+.od-pulse-dot {
+  animation: od-beat 1.7s infinite;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

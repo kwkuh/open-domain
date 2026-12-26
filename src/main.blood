@@ -6,7 +6,7 @@ namespace opendomain
 // Recon, Local HTTP Console, Dev-DNS, and native 22-tool MCP server in Blood,
 // with optional Exa Layer 2 web intelligence.
 
-pub const VERSION: str = "0.2.0"
+pub const VERSION: str = "0.3.0"
 pub const FALLBACK_EPOCH_DAYS: i64 = 20813
 
 priv fn live_epoch_days() -> i64 needs { std.sys.Clock } {
@@ -67,8 +67,9 @@ priv fn positional_args(args: Vec<str>) -> Vec<str> {
 }
 
 priv fn print_usage() needs { std.sys.Stdio } {
-    out_line("OPEN-DOMAIN v$VERSION  |  Single-binary Domain, DotDB, Aftermarket, DNS, RDAP & Recon toolkit in Blood")
-    out_line("100% open-source core (zero API key) + optional Exa Layer 2 web intelligence (EXA_API_KEY)")
+    out_line("OPEN-DOMAIN v$VERSION  |  108-Tool Open-Source Domain, DNS, RDAP, Mail, Security & Recon Engine in Blood")
+    out_line("105 standalone zero-API-key tools + 3 optional Exa Layer 2 web intelligence tools (EXA_API_KEY)")
+    out_line("Run `opendomain catalog` to list all 108 tools across 10 categories.")
     out_line("")
     out_line("USAGE:")
     out_line("  opendomain <command> [args...] [--json]")
@@ -107,7 +108,7 @@ priv fn print_usage() needs { std.sys.Stdio } {
     out_line("                                   Typosquatting & lookalike generator (+ optional live check)")
     out_line("")
     out_line("UTILITIES, LOCAL CONSOLE & DEVOPS:")
-    out_line("  serve [--port 4825] [--web ./web] Start local Blood HTTP server + /v1/* JSON API + Arterial UI")
+    out_line("  serve [--port 4825] [--web ./web/out] Start local Blood HTTP server + /v1/* JSON API + Next.js UI")
     out_line("  psl <domain>                     Public Suffix List (eTLD+1) split & validation")
     out_line("  punycode|idn <domain>            RFC 3492 Unicode <-> ASCII (xn--) converter")
     out_line("  cidr <ip/prefix>                 IPv4 CIDR & subnet calculator")
@@ -314,7 +315,7 @@ pub fn run_cli(args: Vec<str>, now_days: i64) -> u8 needs { std.sys.Stdio, std.s
         "mcp" => opendomain.mcp.serve_stdio(now_days)
         "serve" | "server" => {
             let port_u64 = std.num.parse_u64(flag_value(args, "--port", "4825")) catch { _ => 4825 }
-            let web_dir = flag_value(args, "--web", "./web")
+            let web_dir = flag_value(args, "--web", "./web/out")
             opendomain.serve.run_server(port_u64.to_u16(), web_dir, now_days)
         }
         "dotdb" => {
@@ -784,6 +785,19 @@ pub fn run_cli(args: Vec<str>, now_days: i64) -> u8 needs { std.sys.Stdio, std.s
             if as_json { out_json(r) } else { format_exa_human(r) }
             0
         }
+        "catalog" | "tools" => {
+            let cat = opendomain.ext.catalog()
+            if as_json {
+                out_json(cat)
+            } else {
+                out_line("OPEN-DOMAIN TOOL CATALOG v${cat.version}  |  ${cat.total_tools} tools (${cat.zero_key_tools} zero-API-key, ${cat.exa_layer_tools} Exa Layer 2)")
+                for t in cat.tools {
+                    let tag = if t.requires_key { "EXA" } else if t.offline { "OFF" } else { "NET" }
+                    out_line("  [$tag] ${t.id}  (${t.category})  --  ${t.summary}")
+                }
+            }
+            0
+        }
         "buyers" => {
             if pos.len() == 0 { out_line("Usage: opendomain buyers <domain> [--json]"); return 2 }
             let r = opendomain.exa.buyers(pos[0], opendomain.exa.api_key())
@@ -791,8 +805,23 @@ pub fn run_cli(args: Vec<str>, now_days: i64) -> u8 needs { std.sys.Stdio, std.s
             0
         }
         _ => {
-            out_line("Unknown command: $cmd (run `opendomain --help`)")
-            2
+            // Dispatch any of the 108 extended tools seamlessly (`opendomain <tool> <target> [opt] [--json]`)
+            let q = if pos.len() > 0 { pos[0].clone() } else { "" }
+            let opt = if pos.len() > 1 { pos[1].clone() } else { "" }
+            let res = opendomain.ext.run_tool(cmd, q, opt, now_days, opendomain.rdap.cache_dir())
+            if res.category == "Unknown" {
+                out_line("Unknown command: $cmd (run `opendomain catalog` or `opendomain --help`)")
+                return 2
+            }
+            if as_json {
+                out_json(res)
+            } else {
+                out_line("${opendomain.core.to_lower_ascii(res.tool)}  [${res.status}]  ${res.headline}")
+                for f in res.fields { out_line("  ${f.key}: ${f.value}") }
+                for it in res.items { out_line("  * $it") }
+                for w in res.warnings { out_line("  WARN: $w") }
+            }
+            0
         }
     }
 }

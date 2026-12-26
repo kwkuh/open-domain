@@ -1,0 +1,37 @@
+# Open-Domain
+
+> The 108-tool open-source domain intelligence engine in one 3.7 MB native Blood binary: authoritative RDAP/WHOIS + EPP drop phases, global DNS & DNSSEC, email security (SPF/DMARC/DKIM/MTA-STS/BIMI/DANE/RBL), HTTP/CSP security headers, hosting/ASN/BGP/subnets, takeover recon, aftermarket pricing (Afternic/Sedo), domain valuation, calibrated ~2,519-TLD DotDB, offline parsers, local HTTP console, stateless wildcard dev-DNS, and 24 native MCP tools.
+
+- Website: https://open-domain.com
+- Repository: https://github.com/kwkuh/open-domain
+- License: MIT
+- Language: Blood (`anomalyco/blood`, v0.0.23)
+
+## Architecture
+
+1. **Layer 1 (105 Standalone Open-Source Tools, Zero API Key):**
+   - Registration, RDAP, WHOIS & Lifecycle (12): `rdap`, `whois`, `check`, `phase`, `drop`, `age`, `registrar`, `epp`, `reserved` (ICANN Spec 5), `tld`, `tld-list`, `rdap-raw`
+   - Aftermarket, Valuation & Cross-TLD Naming (14): `dotdb` (~2,519 IANA + PSL TLDs), `aftermarket`, `afternic`, `sedo`, `lander`, `parking`, `appraise`, `hack`, `brand`, `combos`, `synonyms`, `pronounce`, `short-scan`, `drop-score`
+   - DNS Records, Propagation, DNSSEC & Zones (16): `dns`, `dns-all`, `prop` (6-resolver `/24` & `/48` pool aware), `diff`, `dnssec`, `soa`, `caa`, `cname-chain`, `srv`, `https-rr`, `wildcard`, `ttl`, `ns-health`, `zone`, `zone-gen`, `doh-bench`
+   - Email Security & Deliverability (14): `mail`, `mx`, `spf`, `spf-gen`, `spf-tree`, `dmarc`, `dmarc-gen`, `dkim`, `mta-sts`, `tls-rpt`, `bimi`, `dane`, `rbl`, `disposable`
+   - Web, HTTP Security & Crawlers (14): `audit` (360 scorecard), `web`, `site`, `headers`, `csp`, `cors`, `redirects`, `robots`, `sitemap`, `llms`, `security-txt`, `well-known`, `meta`, `tech`
+   - Hosting, IP, ASN, BGP & Subnets (12): `hosting`, `ip`, `ptr`, `asn`, `bgp`, `cdn`, `ip-rdap`, `cidr`, `cidr-split`, `cidr-contains`, `ip-range`, `ipv6-expand`
+   - Recon, Attack Surface & Brand Protection (10): `subs`, `ct-certs`, `sub-probe`, `takeover`, `archive`, `wayback-urls`, `twist`, `homoglyphs`, `brand-watch`, `cookies`
+   - Offline Parsers & SOC Hygiene (8): `psl`, `punycode`, `url-parse`, `extract`, `extract-ips`, `extract-emails`, `normalize`, `defang`
+   - DevOps, Local Servers & MCP (5): `serve` (Next.js 15 console + `/v1/*` JSON API), `dev-dns`, `watch`, `mcp` (24 native tools incl. `domain_tool_catalog` & `domain_tool_run`), `catalog`
+
+2. **Layer 2 (3 Optional Web Intelligence Tools powered by Exa):**
+   - Active only when `EXA_API_KEY` is set; Exa is the default web search provider.
+   - Commands: `intel <domain>`, `history <domain> --before <date>`, `buyers <domain>`, and 24th MCP tool `domain_intel_exa`.
+
+## Quick Build
+
+```sh
+git clone https://github.com/kwkuh/open-domain.git
+cd open-domain
+blood test
+blood build -o ./opendomain
+./opendomain catalog
+./opendomain audit exa.ai
+./opendomain serve --port 4825 --web ./web/out
+```

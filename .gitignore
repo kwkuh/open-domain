@@ -13,3 +13,11 @@
 SECRETS.md
 *.log
 .opendomain-watch.json
+/.opendomain-cache/
+
+# Next.js web build outputs
+web/node_modules/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo

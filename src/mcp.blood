@@ -24,6 +24,14 @@ priv fn schema_domains_list() -> mcp.Schema fails { mcp.Error } {
     mcp.Schema.parse(r#"{"type":"object","properties":{"domains":{"type":"array","items":{"type":"string"}}},"required":["domains"]}"#)?
 }
 
+priv fn schema_tool_run() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{"tool":{"type":"string","description":"Any of the 108 Open-Domain tool IDs (call domain_tool_catalog to list all)"},"target":{"type":"string","description":"Domain, IP, CIDR, keyword, or raw text input"},"opt":{"type":"string","description":"Optional parameter (e.g. subnet prefix or flag)"}},"required":["tool","target"]}"#)?
+}
+
+priv fn schema_empty() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?
+}
+
 priv fn ro_annotations(title: str, open_world: bool) -> mcp.Tool.Annotations {
     mcp.Tool.Annotations {
         title: .Some(title.clone()),
@@ -57,6 +65,8 @@ pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
         mcp.Tool.new("domain_lookalike_check", "Generate brand typosquats/lookalikes and check live which ones are registered", schema_domain_only()?).with_annotations(ro_annotations("Live Lookalike Check", true)),
         mcp.Tool.new("domain_hacks", "Generate clever domain hacks for a keyword across 80+ TLDs", schema_text()?).with_annotations(ro_annotations("Domain Hack Generator", false)),
         mcp.Tool.new("domain_cidr", "Offline IPv4 CIDR / subnet calculator (network, broadcast, netmask, usable hosts, RFC scope)", schema_text()?).with_annotations(ro_annotations("CIDR Calculator", false)),
+        mcp.Tool.new("domain_tool_catalog", "List all 108 Open-Domain tools across 10 categories (Registration, Aftermarket, DNS, Mail, Web, Hosting/Network, Recon, Parsers, DevOps, Exa)", schema_empty()?).with_annotations(ro_annotations("108-Tool Catalog", false)),
+        mcp.Tool.new("domain_tool_run", "Run ANY of the 108 Open-Domain tools by ID (appraise, pronounce, dns-all, dnssec, caa, spf-tree, mta-sts, csp, robots, well-known, sub-probe, takeover, cidr-split, ipv6-expand, homoglyphs, defang, etc.)", schema_tool_run()?).with_annotations(ro_annotations("Universal 108-Tool Runner", true)),
         mcp.Tool.new("domain_intel_exa", "Optional Layer 2: live web & brand intelligence powered by Exa (requires EXA_API_KEY)", schema_domain_only()?).with_annotations(ro_annotations("Exa Web Intelligence", true)),
     ]
     mcp.Catalog.new(mcp.Catalog.Spec { tools: tools })?
@@ -237,6 +247,14 @@ pub fn dispatch_tool(name: str, args_raw: str, now_days: i64) -> mcp.Tool.Result
             }
             ok_json_text(std.json.encode(info))
         }
+        "domain_tool_catalog" => ok_json_text(std.json.encode(opendomain.ext.catalog()))
+        "domain_tool_run" => {
+            let t = arg_str(args_raw, "tool", "")
+            let q = arg_str(args_raw, "target", "")
+            let opt = arg_str(args_raw, "opt", "")
+            if t.len() == 0 { return err_text("Missing required field: tool") }
+            ok_json_text(std.json.encode(opendomain.ext.run_tool(t, q, opt, now_days, opendomain.rdap.cache_dir())))
+        }
         "domain_intel_exa" => {
             let d = arg_str(args_raw, "domain", "")
             if d.len() == 0 { return err_text("Missing required field: domain") }
@@ -259,7 +277,7 @@ pub fn serve_stdio(now_days: i64) -> u8 needs { std.sys.Stdio, std.sys.Env, std.
     let catalog = build_catalog() catch {
         _ => return 1
     }
-    let cfg = mcp.Session.Config.new("opendomain", "0.2.0")
+    let cfg = mcp.Session.Config.new("opendomain", "0.3.0")
     let session = mcp.Session.new(move cfg, move catalog) catch {
         _ => return 1
     }

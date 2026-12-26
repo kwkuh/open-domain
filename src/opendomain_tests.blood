@@ -338,7 +338,48 @@ test "watch snapshot store detects DNS and expiry drift in MemFs" {
     }
 }
 
-test "MCP catalog registers all 22 tools cleanly" {
+test "108-tool catalog and offline valuation, subnet, IPv6, URL, homoglyph & defang tools" {
+    let cat = opendomain.ext.catalog()
+    assert cat.total_tools == 108
+    assert cat.zero_key_tools == 105
+    assert cat.exa_layer_tools == 3
+
+    let app = opendomain.ext.appraise_domain("wafa.st")
+    assert app.score >= 70 && app.grade.len() > 0
+
+    let pron = opendomain.ext.analyze_pronounce("santai")
+    assert pron.score >= 75
+
+    let sp = opendomain.ext.split_cidr("10.0.0.0/24:26")
+    assert sp.status == "ok" && sp.items.len() == 4
+
+    let c_in = opendomain.ext.cidr_contains("192.168.10.0/24:192.168.10.99")
+    assert c_in.status == "match"
+    let c_out = opendomain.ext.cidr_contains("192.168.10.0/24:10.0.0.1")
+    assert c_out.status == "outside"
+
+    let v6 = opendomain.ext.expand_ipv6("2001:db8::1")
+    assert v6.status == "ok" && v6.headline.contains("2001:0db8:0000:0000:0000:0000:0000:0001")
+
+    let df = opendomain.ext.defang_ioc("https://evil.com/login")
+    assert df.items[0] == "hxxps[://]evil[.]com/login"
+    let rf = opendomain.ext.defang_ioc("hxxps[://]evil[.]com/login")
+    assert rf.items[0] == "https://evil.com/login"
+
+    let u = opendomain.ext.parse_url_tool("https://api.open-domain.com:8443/v1/rdap?d=wafa.st#top")
+    assert u.status == "ok" && u.headline.contains("open-domain.com")
+
+    let ips = opendomain.ext.extract_ips_tool("Blocked 203.0.113.10 and 10.0.0.0/24 via 1.1.1.1")
+    assert ips.items.len() == 3
+
+    let ems = opendomain.ext.extract_emails_tool("ops@exa.ai, test@mailinator.com")
+    assert ems.items.len() == 2 && ems.warnings.len() == 1
+
+    let hg = opendomain.ext.generate_homoglyphs("open-domain.com")
+    assert hg.items.len() >= 3
+}
+
+test "MCP catalog registers all 24 tools cleanly" {
     let cat = opendomain.mcp.build_catalog()?
-    assert cat.tools().len() == 22
+    assert cat.tools().len() == 24
 }
