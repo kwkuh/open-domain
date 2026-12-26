@@ -1,46 +1,32 @@
-# Open-Domain — wildcard DNS for AI agents, bots & services
-# Complete reference (self-contained): https://open-domain.com/llms-full.txt
-# Markdown mirrors: /index.md /abuse.md /terms.md /privacy.md
-#
-# STATUS: SERVING since 2026-08-01. Both suffixes resolve through the public DNS
-# hierarchy. Caveat worth passing on: one resolver on one machine, so both suffixes
-# fail together. Fine for dev, tunnels, homelab, CI. For production-critical use,
-# nip.io and sslip.io run on more machines.
+# Open-Domain
 
-Open-Domain turns any IP address into a working hostname. Append `.a-i.st` to an IP
-and it resolves straight back to that IP. No signup, no API key, no config,
-no human in the loop. Free for dev use. Project home: https://open-domain.com
+> Single-binary, zero-API-key domain, RDAP, WHOIS, DNS, Mail, Web, Recon, Dev-DNS, and native MCP toolkit written in Blood.
 
-## How to use
-Append `.a-i.st` to the IP your agent runs on:
+- Website: https://open-domain.com
+- Repository: https://github.com/kwkuh/open-domain
+- License: MIT
+- Language: Blood (`anomalyco/blood`, v0.0.23)
 
-  <ipv4>.a-i.st                203.0.113.10.a-i.st        -> A     203.0.113.10
-  <ipv4-dashed>.a-i.st         203-0-113-10.a-i.st        -> A     203.0.113.10   (one label instead of four; both forms get certs fine)
-  <8-hex>.a-i.st               0a000001.a-i.st            -> A     10.0.0.1
-  <ipv6-dashed>.a-i.st         2001-db8--1.a-i.st         -> AAAA  2001:db8::1    (":" -> "-", "::" -> "--")
-  <anything>.<ip>.a-i.st       agent1.203.0.113.10.a-i.st -> A     203.0.113.10   (any prefix is ignored)
+## Architecture
 
-## Two suffixes
-`.a-i.sh` is an independent alternate suffix. Every form above works identically
-under it — `203.0.113.10.a-i.sh` resolves exactly like `203.0.113.10.a-i.st`.
-They are separate domains answered by the same stateless resolver, so if one
-fails, the other fails with it today: one resolver answers both. Not failover.
+1. **Layer 1 (100% Open-Source Core, Zero API Key):**
+   - Registration & Availability: `rdap`, `whois`, `check` (bulk), `dotdb` (cross-TLD matrix), `tld`
+   - DNS & Networking: `dns` (DoH), `prop` (global propagation), `diff` (resolver diff), `ip`/`ptr`/`asn`, `zone` (BIND validator)
+   - Email & Deliverability: `mail` (full audit), `spf` (RFC 7208 10-lookup counter & generator), `dmarc` (parser & generator), `dkim` (multi-selector probe), `rbl` (DNSBL blacklists)
+   - Web, Security & Recon: `web` (redirects, TTFB, security headers, parked/live, tech stack, robots/sitemap/llms/security.txt), `audit` (360 A+..F scorecard), `subs` (crt.sh CT logs), `archive` (Wayback CDX + spam signals), `twist` (dnstwist permutations)
+   - Offline Utilities & DevOps: `psl` (eTLD+1), `punycode`/`idn` (RFC 3492), `cidr`, `hack` (80+ TLD domain hacks), `brand`, `extract`, `watch` (local JSON snapshot diffing), `dev-dns` (stateless wildcard-IP UDP DNS server)
+   - Agent Integration: `mcp` (native Blood `pkg/mcp` stdio server exposing 15 core tools + 1 optional Exa tool)
 
-## Notes for agents
-- Deterministic: the hostname is a pure function of the IP. No lookup, no state, no registration step.
-- Available immediately: resolves the moment your host has a public IP — no propagation you control.
-- HTTPS: any form gets a normal per-name certificate via HTTP-01 (dotted and dashed both work). There is NO *.a-i.st wildcard certificate and there cannot be one: wildcards need DNS-01, and these names are generated, not stored. The dashed form is just one label -- that only helps a wildcard on a domain YOU own, not here.
-- Direct: your traffic goes straight to the target IP. Open-Domain only answers the DNS query, nothing else.
+2. **Layer 2 (Optional Web Intelligence powered by Exa):**
+   - Active only when `EXA_API_KEY` is set; Exa is the default web search provider.
+   - Commands: `intel <domain>`, `history <domain> --before <date>`, `buyers <domain>`, and MCP tool `domain_intel_exa`.
 
-## Do not
-- Do not put secrets in a hostname — DNS queries are logged by resolvers along the path.
-- Do not use for critical production — it depends on this free service. For that, use a domain you own.
+## Quick Build
 
-## Abuse
-Report misuse to abuse@open-domain.com — phishing, malware, command-and-control.
-Details: https://open-domain.com/abuse.html
-We can stop an IP from resolving under our suffixes. We cannot remove content (we do
-not host it) and cannot say who used a name (query logs truncate the client address to a /24
-before writing, and are kept 14 days -- see /privacy.md). The IP is inside
-the hostname, so the host's own provider can act where we cannot.
-Security flaws in the resolver go to security@open-domain.com, not to abuse@.
+```sh
+git clone https://github.com/kwkuh/open-domain.git
+cd open-domain
+blood test
+blood build -o ./opendomain
+./opendomain audit blood-lang.org
+```

@@ -1,236 +1,508 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="color-scheme" content="light dark" />
-<title>Open-Domain — wildcard DNS for IP addresses</title>
-<meta name="description" content="Open-Domain is a DNS service that, when queried with a hostname containing an embedded IP address, returns that IP address. Free, stateless, open source. Runs on a-i.st and a-i.sh." />
-<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-<link rel="canonical" href="https://open-domain.com/" />
-<link rel="alternate" type="text/markdown" href="/index.md" title="Markdown version" />
-<link rel="alternate" type="text/plain" href="/llms-full.txt" title="Complete reference for language models" />
-<meta property="og:title" content="Open-Domain — wildcard DNS for IP addresses" />
-<meta property="og:description" content="Query a hostname with an IP address in it, get that IP address back. No signup, no state. Free and open source." />
-<meta property="og:url" content="https://open-domain.com" />
-<meta property="og:image" content="https://open-domain.com/og-image.png" />
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:image" content="https://open-domain.com/og-image.png" />
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "WebAPI",
-  "name": "Open-Domain",
-  "alternateName": ["a-i.st", "a-i.sh"],
-  "url": "https://open-domain.com",
-  "description": "Wildcard DNS for IP addresses. Query a hostname with an embedded IP address and it returns that IP address. Free, stateless, open source, no signup.",
-  "documentation": "https://open-domain.com/llms-full.txt",
-  "termsOfService": "https://open-domain.com/terms.html",
-  "privacyPolicy": "https://open-domain.com/privacy.html",
-  "isAccessibleForFree": true,
-  "license": "https://opensource.org/licenses/MIT",
-  "provider": { "@type": "Person", "name": "Kukuh Laksana" },
-  "sameAs": ["https://github.com/kwkuh/open-domain"]
-}
-</script>
-<style>
-  :root{
-    --bg:#fff; --fg:#1a1a1a; --muted:#5c5c5c; --line:#e0e0e0;
-    --link:#0b5fbe; --code-bg:#f6f6f4;
-  }
-  @media (prefers-color-scheme: dark){
-    :root{
-      --bg:#15171a; --fg:#e6e6e6; --muted:#9aa0a6; --line:#2c3036;
-      --link:#7fb4f5; --code-bg:#1d2024;
-    }
-  }
-  *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
-  body{
-    margin:0; background:var(--bg); color:var(--fg);
-    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
-  }
-  main{max-width:46rem; margin:0 auto; padding:2.5rem 1.25rem 4rem}
-  h1{font-size:1.6rem; font-weight:600; margin:0 0 .25rem; letter-spacing:-.01em}
-  h2{font-size:1.15rem; font-weight:600; margin:2.5rem 0 .6rem; letter-spacing:-.01em}
-  .tagline{color:var(--muted); margin:0 0 2rem}
-  p{margin:0 0 1rem}
-  a{color:var(--link)}
-  a:hover{text-decoration:none}
-  code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
-  code{background:var(--code-bg); padding:.12em .35em; border-radius:3px}
-  pre{background:var(--code-bg); padding:.85rem 1rem; border-radius:4px; overflow-x:auto; margin:0 0 1rem}
-  pre code{background:none; padding:0}
-  .scroll{overflow-x:auto; margin:0 0 1rem}
-  table{border-collapse:collapse; width:100%; font-size:.94rem}
-  th,td{text-align:left; padding:.5rem .65rem; border-bottom:1px solid var(--line); vertical-align:top}
-  th{font-weight:600; white-space:nowrap}
-  td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; white-space:nowrap}
-  td.note{color:var(--muted)}
-  ul{margin:0 0 1rem; padding-left:1.25rem}
-  li{margin:.25rem 0}
-  .notice{border:1px solid var(--line); border-left:3px solid var(--fg); border-radius:4px; padding:1rem 1.15rem; margin:0 0 1.75rem}
-  .notice p:last-child{margin:0}
-  hr{border:0; border-top:1px solid var(--line); margin:2.5rem 0 1.25rem}
-  footer{color:var(--muted); font-size:.9rem}
-  footer a{color:var(--muted)}
-  /* — target sentuh & fokus keyboard — */
-  a:focus-visible, summary:focus-visible{outline:2px solid var(--link); outline-offset:3px; border-radius:2px}
-  .skip{position:absolute; left:-9999px; top:0; background:var(--bg); color:var(--fg);
-        padding:.6rem .9rem; border:1px solid var(--line); border-radius:4px; z-index:10}
-  .skip:focus{left:.75rem; top:.75rem}
-  footer a{display:inline-block; padding:.35rem 0}          /* tinggi sentuh naik dari 17px */
-  h2 a.anchor{color:var(--muted); text-decoration:none; opacity:0; margin-left:.4rem; font-weight:400}
-  h2:hover a.anchor, h2 a.anchor:focus-visible{opacity:1}
-  .visually-hidden{position:absolute; width:1px; height:1px; overflow:hidden;
-                   clip-path:inset(50%); white-space:nowrap}
-  @media (max-width:30rem){
-    main{padding:1.75rem 1rem 3rem}
-    footer a{padding:.5rem 0}                                /* thumbs need a larger tap target */
-    pre{font-size:.82em}                                     /* perintah panjang muat tanpa scroll jauh */
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Open-Domain | Single-binary Domain, DNS, RDAP, Mail &amp; Recon Toolkit in Blood</title>
+  <meta name="description" content="Open-Domain replaces 20+ paid and fragmented domain tools with one 2.7 MB native Blood binary: RDAP, WHOIS, bulk checks, DotDB cross-TLD, DoH DNS, SPF/DMARC/DKIM/RBL, SSL/headers, crt.sh, Wayback, dev-dns, and native MCP. Zero API key for core; optional Exa web intelligence.">
+  <meta name="theme-color" content="#e5162c">
+  <link rel="canonical" href="https://open-domain.com/">
+  <link rel="alternate" type="text/plain" href="/llms.txt">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<a class="skip" href="#content">Skip to content</a>
-<main id="content">
+  <!-- Blood-ecosystem organic ink-stamp displacement filters -->
+  <svg class="od-svg-defs" aria-hidden="true">
+    <filter id="od-stamp-ink" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.055 0.085" numOctaves="2" seed="7" result="n"></feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.4" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+    <filter id="od-stamp-ink-2" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.05 0.08" numOctaves="2" seed="19" result="n"></feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+    <filter id="od-stamp-ink-3" x="-12%" y="-25%" width="124%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.06 0.09" numOctaves="2" seed="31" result="n"></feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.8" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+    <filter id="od-stamp-ink-4" x="-6%" y="-25%" width="112%" height="150%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035 0.08" numOctaves="2" seed="43" result="n"></feTurbulence>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter>
+  </svg>
+  <div class="od-grain" aria-hidden="true"></div>
 
-  <h1>Open-Domain</h1>
-  <p class="tagline">Wildcard DNS for IP addresses. Free, stateless, open source.</p>
+  <header id="od-topbar" class="od-topbar">
+    <div class="od-topbar-inner">
+      <a class="od-brand-mini" href="#top">
+        <svg class="od-drop-icon" viewBox="0 0 18 24" fill="currentColor" aria-hidden="true">
+          <path d="M9 1C9 1 2 10.2 2 15.2C2 19.3 5.1 22.5 9 22.5C12.9 22.5 16 19.3 16 15.2C16 10.2 9 1 9 1Z"/>
+        </svg>
+        <span>OPEN-DOMAIN</span>
+      </a>
+      <nav class="od-nav" aria-label="Primary">
+        <a href="#workbench">Playground</a>
+        <a href="#speed" class="od-hide-sm">Speed</a>
+        <a href="#tools">32+ Tools</a>
+        <a href="#replaces" class="od-hide-sm">Replaces</a>
+        <a href="#mcp">MCP</a>
+        <a href="#exa" class="od-hide-sm">Exa</a>
+        <a class="od-nav-pill" href="https://github.com/kwkuh/open-domain" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
 
-  <div class="notice">
-    <p><strong>Serving since 1 August 2026.</strong> Both suffixes resolve through the public DNS hierarchy. One caveat, stated plainly: they are answered by <em>one</em> resolver on <em>one</em> machine, so a failure there takes both down at once. A second nameserver in a separate location is the next piece of work.</p>
-    <p>If your use is production-critical today, <a href="https://nip.io">nip.io</a> and <a href="https://sslip.io">sslip.io</a> have run this for over a decade on more machines than we have.</p>
-  </div>
+  <main id="top">
+    <section class="od-hero">
+      <canvas id="od-hero-canvas" class="od-hero-canvas" aria-hidden="true"></canvas>
+      <div class="od-hero-inner">
+        <div class="od-kicker">
+          <span class="od-kicker-stamp">BUILT IN BLOOD 0.0.23</span>
+          <span>MIT LICENSE &middot; ZERO-UNSAFE &middot; SINGLE BINARY + NATIVE MCP</span>
+        </div>
 
-  <p>Open-Domain is a DNS service that, when queried with a hostname that has an IP address embedded in it, returns that IP address. Append <code>.a-i.st</code> to an IP and you have a working hostname — no signup, no API key, no dashboard, and nothing to wait for.</p>
+        <div class="od-wordmark-stage">
+          <h1 class="od-wordmark">OPEN<span class="od-hyphen">-</span>DOMAIN</h1>
+          <canvas id="od-drip-canvas" class="od-drip-canvas" aria-hidden="true"></canvas>
+        </div>
 
-  <p>Every answer is computed from the query name itself. There is no database and no stored record: <code>203.0.113.10.a-i.st</code> resolves to <code>203.0.113.10</code> because the name says so.</p>
+        <div class="od-hero-split">
+          <p class="od-lead">
+            Every domain, DNS, RDAP, WHOIS, email security, web recon, and wildcard dev-DNS tool the internet charges
+            <mark class="od-stamp-dark">$500+/mo</mark> for, forged into one <strong>2.7 MB native Blood binary</strong>.
+            100% open-source core with <strong>zero API keys</strong>, plus optional live web intelligence powered by Exa.
+          </p>
 
-  <p>The service is designed around two domains, <strong>a-i.st</strong> and <strong>a-i.sh</strong>, which are interchangeable — the same name works under either. They are separate registrations, so a problem at one registry or registrar does not reach the other.</p>
+          <div class="od-hero-cta-stack">
+            <div class="od-install-bar">
+              <div class="od-install-left">
+                <span class="od-install-prompt">$</span>
+                <code>git clone github.com/kwkuh/open-domain &amp;&amp; blood build</code>
+              </div>
+              <button type="button" class="od-copy-btn" data-copy="git clone https://github.com/kwkuh/open-domain && cd open-domain && blood build -o opendomain">Copy</button>
+            </div>
+            <div class="od-cta-row">
+              <a class="od-btn od-btn-dark" href="#workbench">Try Live Playground</a>
+              <a class="od-btn" href="https://github.com/kwkuh/open-domain" target="_blank" rel="noopener">View Source on GitHub</a>
+            </div>
+          </div>
+        </div>
 
-  <p>That protects against a registry problem and nothing else. Both suffixes are answered by <em>one</em> resolver on <em>one</em> machine today, so they fail together. Independent nameservers in separate locations are the next piece of work, and until they exist this is a single point of failure — which is the honest reason for the notice at the top.</p>
+        <div class="od-hero-facts">
+          <div class="od-fact">
+            <div class="od-fact-label">Verified Binary</div>
+            <div class="od-fact-val">2.7 MB Native</div>
+          </div>
+          <div class="od-fact">
+            <div class="od-fact-label">Cold CLI Latency</div>
+            <div class="od-fact-val">4.5 ms Fresh Process</div>
+          </div>
+          <div class="od-fact">
+            <div class="od-fact-label">Core Domain Suite</div>
+            <div class="od-fact-val">32+ Tools &middot; 0 API Keys</div>
+          </div>
+          <div class="od-fact">
+            <div class="od-fact-label">Agent Surface</div>
+            <div class="od-fact-val">16 Native MCP Tools</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <p>The two names are also how the delegation holds itself up: <code>a-i.st</code> is served by <code>ns1.a-i.sh</code> and <code>ns2.a-i.st</code>, and so is <code>a-i.sh</code>. Each zone keeps one nameserver inside itself (resolved by a glue record at the registry) and one in the other zone, which satisfies the two-nameserver rule both registries impose without inventing a third domain.</p>
+    <!-- Organic dripping arterial edge into Clot-Black -->
+    <div class="od-blood-edge" aria-hidden="true">
+      <svg viewBox="0 0 1440 72" preserveAspectRatio="none">
+        <path fill="#e5162c" d="M0,0 L1440,0 L1440,12 C1390,12 1378,52 1356,52 C1334,52 1330,14 1280,14 C1218,14 1212,42 1196,42 C1180,42 1176,10 1110,10 C1050,10 1044,64 1022,64 C1000,64 996,15 930,15 C875,15 868,36 854,36 C840,36 832,12 764,12 C704,12 696,58 676,58 C656,58 652,14 590,14 C536,14 528,44 514,44 C500,44 494,11 428,11 C364,11 358,68 336,68 C314,68 308,15 244,15 C192,15 184,38 170,38 C156,38 150,12 96,12 C54,12 46,50 28,50 C14,50 10,18 0,18 Z"/>
+      </svg>
+    </div>
 
-  <h2 id="examples">Examples <a class="anchor" href="#examples" aria-label="Link to this section">#</a></h2>
+    <section id="workbench" class="od-band">
+      <div class="od-band-inner">
+        <aside class="od-rail">
+          <div class="od-rail-kicker">Interactive</div>
+          <h2>Live Workbench</h2>
+          <p>Run real DoH DNS propagation, live RDAP lookups, SPF/DMARC checks, RFC 3492 Punycode, PSL splits, typosquatting, domain hacks, and CIDR math directly from your browser. Zero tracking, zero front-running.</p>
+        </aside>
 
-  <div class="scroll">
-  <table>
-    <caption class="visually-hidden">Example hostnames and the IP addresses they resolve to</caption>
-    <thead>
-      <tr><th scope="col">Hostname</th><th scope="col">Resolves to</th><th scope="col">Notes</th></tr>
-    </thead>
-    <tbody>
-      <tr><td>203.0.113.10.a-i.st</td><td>203.0.113.10</td><td class="note">dot separators (IPv4)</td></tr>
-      <tr><td>203-0-113-10.a-i.st</td><td>203.0.113.10</td><td class="note">dash separators — one label instead of four</td></tr>
-      <tr><td>203.0.113.10.a-i.sh</td><td>203.0.113.10</td><td class="note">the other domain, same answer</td></tr>
-      <tr><td>www.192.168.0.1.a-i.st</td><td>192.168.0.1</td><td class="note">any prefix is ignored</td></tr>
-      <tr><td>www-192-168-0-1.a-i.st</td><td>192.168.0.1</td><td class="note">prefix + dashes</td></tr>
-      <tr><td>0a000001.a-i.st</td><td>10.0.0.1</td><td class="note">hexadecimal notation (8 digits)</td></tr>
-      <tr><td>2001-db8--1.a-i.st</td><td>2001:db8::1</td><td class="note">IPv6 — always dashes, never dots</td></tr>
-      <tr><td>foo.bar.a-i.st</td><td>NXDOMAIN</td><td class="note">no IP address in the name</td></tr>
-      <tr><td>example.com</td><td>REFUSED</td><td class="note">outside our zones</td></tr>
-    </tbody>
-  </table>
-  </div>
+        <div class="od-workbench">
+          <div class="od-wb-head">
+            <span class="od-wb-pulse"><span class="od-pulse-dot" id="od-pulse-dot"></span> <span id="od-pulse-label">LIVE ARTERIAL ENGINE</span></span>
+            <span>No server proxy &middot; Direct DoH / RDAP / Client Math</span>
+          </div>
+          <div class="od-wb-tabs" role="tablist" aria-label="Domain tools">
+            <button type="button" class="od-tab" role="tab" aria-selected="true" data-tab="dns">DNS &amp; Prop</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="rdap">RDAP / WHOIS</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="mail">Mail SPF+DMARC</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="psl">PSL &amp; Punycode</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="twist">Typosquat</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="hack">Hacks</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="cidr">CIDR</button>
+          </div>
+          <div class="od-wb-controls">
+            <input id="od-wb-input" class="od-input" type="text" value="blood-lang.org" placeholder="blood-lang.org" aria-label="Domain or query input">
+            <select id="od-wb-type" class="od-select" aria-label="DNS record type">
+              <option value="A">A</option>
+              <option value="AAAA">AAAA</option>
+              <option value="MX">MX</option>
+              <option value="NS">NS</option>
+              <option value="TXT">TXT</option>
+              <option value="CNAME">CNAME</option>
+              <option value="SOA">SOA</option>
+              <option value="CAA">CAA</option>
+            </select>
+            <button id="od-wb-run" type="button" class="od-btn od-btn-crimson">Run Query</button>
+          </div>
+          <div class="od-cli-echo">
+            <code id="od-cli-cmd">$ opendomain prop blood-lang.org A --json</code>
+            <button id="od-cli-copy" type="button" class="od-copy-btn" data-copy="opendomain prop blood-lang.org A --json">Copy CLI</button>
+          </div>
+          <div class="od-wb-output-wrap">
+            <pre id="od-wb-output" class="od-wb-output" aria-live="polite">Initializing live check...</pre>
+            <div class="od-wb-fade" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <p>Try it:</p>
-  <pre><code>dig +short 203.0.113.10.a-i.st
-dig +short 203.0.113.10.a-i.sh</code></pre>
+    <!-- Animated Branching Arterial Vein Divider -->
+    <div class="od-vein-band" aria-hidden="true">
+      <canvas id="od-vein-canvas" class="od-vein-canvas"></canvas>
+    </div>
 
-  <h2 id="https">HTTPS <a class="anchor" href="#https" aria-label="Link to this section">#</a></h2>
+    <section id="speed" class="od-band od-band-alt">
+      <div class="od-band-inner">
+        <aside class="od-rail">
+          <div class="od-rail-kicker">Verified</div>
+          <h2>Blood-Native Speed</h2>
+          <p>Measured cold-process on Apple Silicon using the compiled <code>./opendomain</code> release binary. No JVM, no Node.js boot tax, no Python virtualenv.</p>
+        </aside>
 
-  <p>Both forms work. A certificate for <code>5.78.141.213.a-i.st</code> issues exactly as easily as one for <code>5-78-141-213.a-i.st</code> — verified by issuing a real Let's Encrypt certificate covering both names at once. Use whichever you prefer.</p>
+        <div class="od-bench-list">
+          <div class="od-bench-row">
+            <div class="od-bench-top">
+              <span class="od-bench-name">opendomain (Blood 0.0.23 native binary)</span>
+              <span class="od-bench-val">4.5 ms cold CLI &middot; 2.7 MB</span>
+            </div>
+            <div class="od-bench-track"><div class="od-bench-fill" style="width: 6%;"></div></div>
+            <div class="od-bench-sub">Includes CLI, RDAP/WHOIS, DoH DNS, SPF/DMARC/DKIM/RBL, Web Audit, crt.sh, Wayback, UDP dev-dns &amp; 16-tool MCP server</div>
+          </div>
+          <div class="od-bench-row">
+            <div class="od-bench-top">
+              <span class="od-bench-name">Typical Node.js / npx MCP + CLI domain wrappers</span>
+              <span class="od-bench-val">~140 to 420 ms boot &middot; 95+ MB runtime</span>
+            </div>
+            <div class="od-bench-track"><div class="od-bench-fill is-muted" style="width: 62%;"></div></div>
+            <div class="od-bench-sub">Requires Node runtime + node_modules installation per machine</div>
+          </div>
+          <div class="od-bench-row">
+            <div class="od-bench-top">
+              <span class="od-bench-name">Python recon scripts (dnstwist / checkdmarc)</span>
+              <span class="od-bench-val">~180 to 650 ms boot &middot; multi-package venv</span>
+            </div>
+            <div class="od-bench-track"><div class="od-bench-fill is-muted" style="width: 92%;"></div></div>
+            <div class="od-bench-sub">Separate binaries, inconsistent text output, no unified MCP server</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <p><strong>We do not provide a wildcard certificate</strong>, and neither do nip.io or sslip.io. You cannot obtain one for <code>*.a-i.st</code> yourself either: Let's Encrypt only issues wildcards through the DNS-01 challenge, and that requires adding a TXT record to <code>a-i.st</code> — which nobody but us can do. So the dashed form buys you nothing on its own. It matters only if someone hands you a wildcard certificate, and nobody does.</p>
+    <section id="tools" class="od-band">
+      <div class="od-band-inner">
+        <aside class="od-rail">
+          <div class="od-rail-kicker">Complete Suite</div>
+          <h2>All 32+ Basic &amp; Pro Tools</h2>
+          <p>Every everyday lookup developers Google and every pro domainer workflow, unified under one predictable CLI with <code>--json</code> output and zero runtime dependencies.</p>
+        </aside>
 
-  <h2 id="isolation">Isolation <a class="anchor" href="#isolation" aria-label="Link to this section">#</a></h2>
+        <div class="od-tool-groups">
+          <div>
+            <div class="od-group-head">
+              <span class="od-group-title">Lookup, Availability &amp; Cross-TLD</span>
+              <span class="od-group-badge">Zero API Key</span>
+            </div>
+            <div class="od-tool-grid">
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>rdap</span> &lt;domain&gt;</div>
+                <p class="od-tool-desc">Authoritative RDAP JSON lookup with automatic port-43 WHOIS TCP fallback, registrar, EPP status, age, and expiry countdown.</p>
+                <div class="od-tool-replaces">Replaces: whois, WhoisXML, DomainIQ</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>check</span> &lt;d1 d2 ...&gt;</div>
+                <p class="od-tool-desc">Bulk availability and status scanner using RDAP-first with WHOIS and DNS NS fallback.</p>
+                <div class="od-tool-replaces">Replaces: InstantDomainSearch, Domainr</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>dotdb</span> &lt;keyword&gt;</div>
+                <p class="od-tool-desc">Exact-match cross-TLD matrix showing how many major extensions are taken vs available.</p>
+                <div class="od-tool-replaces">Replaces: DotDB ($13 to $100/mo)</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>tld</span> &lt;tld&gt;</div>
+                <p class="od-tool-desc">Registry operator, RDAP/WHOIS endpoints, IDN/DNSSEC support, and redemption/drop lifecycle windows.</p>
+                <div class="od-tool-replaces">Replaces: IANA manual lookups</div>
+              </div>
+            </div>
+          </div>
 
-  <p><strong>Names under <code>a-i.st</code> are not isolated from one another in the browser.</strong> The suffix is not on the <a href="https://publicsuffix.org/">Public Suffix List</a>, so a browser treats every <code>*.a-i.st</code> name as one site for cookies and same-site checks: a page served at one name can set a cookie scoped to <code>a-i.st</code> that a different name will then send. Use these names for development, previews, CI, and reaching a box by its IP — not for separating untrusted tenants that must never share a cookie jar.</p>
+          <div>
+            <div class="od-group-head">
+              <span class="od-group-title">DNS, Propagation, IP/ASN &amp; Zones</span>
+              <span class="od-group-badge">Zero API Key</span>
+            </div>
+            <div class="od-tool-grid">
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>dns</span> &lt;domain&gt; [TYPE]</div>
+                <p class="od-tool-desc">DNS-over-HTTPS client for A, AAAA, MX, NS, TXT, CNAME, SOA, CAA, SRV, DS, and DNSKEY with DNSSEC AD verification.</p>
+                <div class="od-tool-replaces">Replaces: dig, nslookup, doggo</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>prop</span> &lt;domain&gt; [TYPE]</div>
+                <p class="od-tool-desc">Multi-resolver global DNS propagation across Cloudflare, Google, AdGuard, AliDNS, and DNS.SB with consistency detection.</p>
+                <div class="od-tool-replaces">Replaces: DNSChecker, WhatsMyDNS</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>diff</span> &lt;domain&gt; [A] [B]</div>
+                <p class="od-tool-desc">Diff every DNS record type between two resolvers before or after server migrations.</p>
+                <div class="od-tool-replaces">Replaces: manual dig comparisons</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>ip</span> / <span>zone</span></div>
+                <p class="od-tool-desc">IPv4 resolution, reverse PTR, RDAP ASN/Org/CIDR lookup, plus RFC 1034 BIND zone file syntax validator.</p>
+                <div class="od-tool-replaces">Replaces: ViewDNS, named-checkzone</div>
+              </div>
+            </div>
+          </div>
 
-  <p>What you get instead is an ordinary certificate for your exact hostname, which is all most people needed anyway. Let's Encrypt will not issue for a bare IP address, but it will for a hostname — and that is what this gives you.</p>
+          <div>
+            <div class="od-group-head">
+              <span class="od-group-title">Email Security &amp; Deliverability</span>
+              <span class="od-group-badge">Zero API Key</span>
+            </div>
+            <div class="od-tool-grid">
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>mail</span> &lt;domain&gt;</div>
+                <p class="od-tool-desc">Full email scorecard (A+ to F): MX, SPF, DMARC, 10-selector DKIM probe, MTA-STS, TLS-RPT, BIMI, disposable check, and RBL.</p>
+                <div class="od-tool-replaces">Replaces: MXToolbox ($129/mo), Hardenize</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>spf</span> / <span>dmarc</span> / <span>rbl</span></div>
+                <p class="od-tool-desc">RFC 7208 10-lookup SPF counter and generator, DMARC parser/generator, and Spamhaus/Barracuda/SpamCop/SURBL/URIBL checks.</p>
+                <div class="od-tool-replaces">Replaces: dmarcian ($50/mo), checkdmarc</div>
+              </div>
+            </div>
+          </div>
 
-  <p>Two practical consequences, both learned the hard way:</p>
-  <ul>
-    <li><strong>Port 80 or 443 must be reachable from the internet.</strong> DNS-01 is impossible for these names, so HTTP-01 or TLS-ALPN-01 is your only route. If something else already owns those ports, that has to be sorted out first.</li>
-    <li><strong>Do not proxy <code>/.well-known/acme-challenge/</code> to your app.</strong> A catch-all proxy rule sends the challenge to your application, your application answers with its own page, and issuance fails with <code>unauthorized</code>. Serve that path from disk.</li>
-  </ul>
+          <div>
+            <div class="od-group-head">
+              <span class="od-group-title">Web Security, Recon &amp; Expired Audits</span>
+              <span class="od-group-badge">Zero API Key</span>
+            </div>
+            <div class="od-tool-grid">
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>audit</span> / <span>web</span> &lt;domain&gt;</div>
+                <p class="od-tool-desc">360-degree security grade: redirect chain, TTFB, 6 HTTP security headers, parked/live/for-sale detector, tech stack, robots/sitemap/llms/security.txt.</p>
+                <div class="od-tool-replaces">Replaces: Web-Check, Hardenize ($100/mo)</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>subs</span> / <span>archive</span> / <span>twist</span></div>
+                <p class="od-tool-desc">Passive CT subdomains via crt.sh, Wayback Machine CDX history and spam risk scoring, plus native dnstwist typosquat/homoglyph permutations.</p>
+                <div class="od-tool-replaces">Replaces: SecurityTrails, SpamZilla ($37/mo), dnstwist</div>
+              </div>
+            </div>
+          </div>
 
-  <p>A working nginx fragment:</p>
-  <pre><code>server {
-    listen 80;
-    server_name 5-78-141-213.a-i.st;
+          <div>
+            <div class="od-group-head">
+              <span class="od-group-title">Utilities, Drift Watch &amp; Wildcard Dev-DNS</span>
+              <span class="od-group-badge">Zero API Key</span>
+            </div>
+            <div class="od-tool-grid">
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>psl</span> / <span>punycode</span> / <span>cidr</span> / <span>extract</span></div>
+                <p class="od-tool-desc">Offline Public Suffix List eTLD+1 splitter, RFC 3492 IDN/Punycode encoder/decoder, IPv4 CIDR calculator, and raw-text domain extractor.</p>
+                <div class="od-tool-replaces">Replaces: ad-filled online converters</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>watch</span> / <span>dev-dns</span> / <span>hack</span> / <span>brand</span></div>
+                <p class="od-tool-desc">Local JSON snapshot drift monitor, pure-Blood stateless wildcard-IP UDP DNS server (<code>203.0.113.10.a-i.st</code>), domain hacks, and brand generator.</p>
+                <div class="od-tool-replaces">Replaces: ViewDNS Monitor ($49/mo), sslip.io</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-    location /.well-known/acme-challenge/ { root /var/www/acme; }
-    location / { proxy_pass http://127.0.0.1:8090; }
-}</code></pre>
+    <section id="replaces" class="od-band od-band-alt">
+      <div class="od-band-inner">
+        <aside class="od-rail">
+          <div class="od-rail-kicker">Open-Sourced</div>
+          <h2>Paid SaaS Replaced</h2>
+          <p>Why pay monthly subscriptions across six dashboards when public registries, DoH, CT logs, Wayback CDX, and Blood native sockets already give you the truth directly?</p>
+        </aside>
 
-  <pre><code>certbot certonly --webroot -w /var/www/acme -d 5-78-141-213.a-i.st</code></pre>
+        <div class="od-table-wrap">
+          <table class="od-table">
+            <thead>
+              <tr>
+                <th>Legacy Tool / SaaS</th>
+                <th>Typical Price</th>
+                <th>Open-Domain Command</th>
+                <th>Open Protocol / Data Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>WhoisXML / DomainIQ</strong></td>
+                <td>$30 to $2,999/mo</td>
+                <td><code>opendomain rdap</code> <code>check</code></td>
+                <td>IANA RDAP + TCP port 43 WHOIS</td>
+              </tr>
+              <tr>
+                <td><strong>DotDB</strong></td>
+                <td>$13 to $100/mo</td>
+                <td><code>opendomain dotdb</code></td>
+                <td>Parallel multi-TLD RDAP + DNS</td>
+              </tr>
+              <tr>
+                <td><strong>MXToolbox / dmarcian</strong></td>
+                <td>$50 to $129/mo</td>
+                <td><code>opendomain mail</code> <code>spf</code> <code>rbl</code></td>
+                <td>DoH TXT + RFC 7208 + public DNSBLs</td>
+              </tr>
+              <tr>
+                <td><strong>Hardenize / Web-Check</strong></td>
+                <td>$100+/mo or heavy Node</td>
+                <td><code>opendomain audit</code> <code>web</code></td>
+                <td>Native Blood HTTPS + headers + DNSSEC</td>
+              </tr>
+              <tr>
+                <td><strong>SpamZilla</strong></td>
+                <td>$37/mo</td>
+                <td><code>opendomain archive</code></td>
+                <td>Wayback Machine CDX API + spam rules</td>
+              </tr>
+              <tr>
+                <td><strong>SecurityTrails (Subdomains)</strong></td>
+                <td>Enterprise ($11k+/yr)</td>
+                <td><code>opendomain subs</code></td>
+                <td>Certificate Transparency logs (crt.sh)</td>
+              </tr>
+              <tr>
+                <td><strong>ViewDNS Monitor / sslip.io</strong></td>
+                <td>$49/mo</td>
+                <td><code>opendomain watch</code> <code>dev-dns</code></td>
+                <td>Local snapshot diff + Blood UDP wire server</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
-  <p><strong>Certificates are rate-limited per suffix, not per user.</strong> Let's Encrypt allows 50 new certificates per registered domain every 7 days, and <code>a-i.st</code> counts as one registered domain for everybody using it. Renewals are exempt, so this bites new names, not existing ones. If you hit the limit, try <code>a-i.sh</code> — it has its own separate allowance.</p>
+    <section id="mcp" class="od-band">
+      <div class="od-band-inner">
+        <aside class="od-rail">
+          <div class="od-rail-kicker">Agent-Native</div>
+          <h2>Native MCP Server</h2>
+          <p>Built on Blood's first-party <code>pkg/mcp</code> with zero Node.js or Python startup overhead. Drop one JSON block into OpenCode, Claude Code, Cursor, or Antigravity.</p>
+        </aside>
 
-  <h2 id="for-agents-and-automated-tools">For agents and automated tools <a class="anchor" href="#for-agents-and-automated-tools" aria-label="Link to this section">#</a></h2>
+        <div>
+          <div class="od-code-card">
+            <div class="od-code-head">
+              <span>mcp.json (OpenCode / Claude Code / Antigravity / Cursor)</span>
+              <button type="button" class="od-copy-btn" data-copy='{"mcpServers":{"open-domain":{"command":"opendomain","args":["mcp"]}}}'>Copy JSON</button>
+            </div>
+            <pre>{
+  "mcpServers": {
+    "open-domain": {
+      "command": "opendomain",
+      "args": ["mcp"],
+      "env": {
+        "EXA_API_KEY": ""
+      }
+    }
+  }
+}</pre>
+          </div>
 
-  <p>The hostname is a pure function of the IP: no lookup, no state, no registration step. An agent that has just been handed a public IP can construct its own address without asking anyone.</p>
+          <div class="od-code-card">
+            <div class="od-code-head">
+              <span>Blood Typed Effects: Deterministic Offline Tests (Zero Flaky CI)</span>
+              <span>src/opendomain_tests.blood</span>
+            </div>
+            <pre>let cfg = http.ClientStubConfig.empty()
+    .with_route(http.StubRoute.text(
+        http.Method.Get,
+        http.StubMatch.Prefix { prefix: "/dns-query" },
+        200u16, doh_body,
+    ))
+    .with_route(http.StubRoute.text(
+        http.Method.Post,
+        http.StubMatch.Exact { path: "/search" },
+        200u16, exa_body,
+    ))
 
-  <p>Machine-readable copies of everything here, cheaper to parse than this page: <a href="/llms-full.txt">/llms-full.txt</a> is a complete self-contained reference, <a href="/llms.txt">/llms.txt</a> is the short index, and every page has a Markdown mirror — <a href="/index.md">/index.md</a> and <a href="/abuse.md">/abuse.md</a>.</p>
+provide { http.Client.Stub(move cfg) } {
+    let dns_r = opendomain.dns.query("open-domain.com", "A", "cloudflare")
+    assert dns_r.status == 0 &amp;&amp; dns_r.ad_dnssec
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <p>One caution that matters: do not put secrets in a hostname — every resolver along the path can log the names it sees. Trying the other suffix is worth a retry, but do not treat it as failover: one resolver answers both today, so when one is down the other is down with it.</p>
+    <section id="exa" class="od-band od-band-alt">
+      <div class="od-band-inner">
+        <aside class="od-rail">
+          <div class="od-rail-kicker">Two-Layer Design</div>
+          <h2>Zero Lock-In + Exa Power-Up</h2>
+          <p>Open-Domain never paywalls core tools. When you want live web research on top of DNS and RDAP, Exa is built in as our default web search provider.</p>
+        </aside>
 
-  <h2 id="run-your-own">Run your own <a class="anchor" href="#run-your-own" aria-label="Link to this section">#</a></h2>
+        <div class="od-layers">
+          <div class="od-layer-box">
+            <span class="od-layer-tag">Layer 1 &middot; Core (Always Free)</span>
+            <h3>100% Standalone Open Source</h3>
+            <ul>
+              <li>All 32+ domain, RDAP, WHOIS, DNS, Mail, Web, Recon, and Dev-DNS tools work with <strong>zero API keys</strong>.</li>
+              <li>15 native MCP tools run directly from your machine with zero telemetry.</li>
+              <li>Ships as a single Blood package (<code>package.blood</code>) + <code>SKILL.md</code>.</li>
+            </ul>
+          </div>
 
-  <p>Most people should use the hosted service — append the suffix and you are done. Running your own is a standing commitment: a domain you own, a host with a static public IPv4, UDP and TCP port 53 reachable, NS delegation with glue records, and someone keeping all of it alive. It is the right choice when your environment cannot depend on a third party, or when you need your own domain in the name. Otherwise the hosted service saves you the job — and the source below is here so that staying with it is a choice, not a trap.</p>
+          <div class="od-layer-box od-layer-exa">
+            <span class="od-layer-tag">Layer 2 &middot; Optional Web Search</span>
+            <h3>Default Web Intelligence by <a href="https://exa.ai/oss" target="_blank" rel="noopener" style="text-decoration:underline;text-underline-offset:3px;">Exa</a></h3>
+            <ul>
+              <li>Set <code>EXA_API_KEY</code> to unlock <code>intel</code> (company &amp; news profile), <code>history</code> (dated snapshots), and <code>buyers</code> (end-user discovery).</li>
+              <li>Unlocks the 16th MCP tool (<code>domain_intel_exa</code>) for autonomous agent brand &amp; domain research.</li>
+              <li>Built for the <a href="https://exa.ai/oss" target="_blank" rel="noopener" style="color:var(--crimson-hot);font-weight:700;">Exa for Open Source</a> ecosystem.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
 
-  <p>The resolver is a zero-dependency Node program. One process can be authoritative for any number of zones:</p>
-
-  <pre><code>git clone https://github.com/kwkuh/open-domain
-cd open-domain
-npm test
-
-ZONES=example.dev,example.test \
-  NS_HOSTS=ns1.example.dev,ns2.example.dev \
-  PORT=15353 BIND=127.0.0.1 BIND6=::1 \
-  node src/server.js
-
-dig +short -p 15353 @127.0.0.1 1.2.3.4.example.dev</code></pre>
-
-  <p>Each zone gets its own <code>SOA</code> and apex, and the longest matching zone wins. <strong>Always set <code>NS_HOSTS</code> to your own nameservers</strong> — it defaults to ours, so a zone left without it will tell the world to ask <code>ns1.a-i.sh</code>. <code>BIND</code> controls IPv4 only; set <code>BIND6</code> as well (or <code>BIND6=&quot;&quot;</code> to switch IPv6 off), since it otherwise listens on every IPv6 interface. To serve the public internet you need a host with a static IPv4 address and UDP and TCP port 53 reachable, then delegate NS and glue records to it. Configuration is all environment variables: <code>ZONES</code>, <code>PORT</code>, <code>BIND</code>, <code>BIND6</code>, <code>NS_HOSTS</code>, <code>APEX_IP</code>, <code>TTL</code>, <code>DEBUG</code>.</p>
-
-  <h2 id="troubleshooting">If a name does not resolve <a class="anchor" href="#troubleshooting" aria-label="Link to this section">#</a></h2>
-
-  <p>NXDOMAIN looks the same for three very different causes. Tell them apart in one step: run <code>dig a-i.st SOA</code>. If the SOA answers, the service is up and the problem is the name; if it does not, the problem is us.</p>
-
-  <ul>
-    <li><strong>The name is not a valid IP encoding.</strong> <code>hello.a-i.st</code> has no address in it and is NXDOMAIN by design. Check the form: dotted (<code>1.2.3.4.a-i.st</code>), dashed (<code>1-2-3-4.a-i.st</code>), or eight hex digits.</li>
-    <li><strong>Your resolver blocks private IPs.</strong> Many resolvers and routers have DNS-rebinding protection and refuse to return <code>10.x</code>, <code>192.168.x</code>, or <code>127.x</code>. That is your resolver, not this service — nip.io and sslip.io hit the same wall.</li>
-    <li><strong>The service is down.</strong> The one case the <code>SOA</code> check above confirms.</li>
-  </ul>
-
-  <h2 id="reliability">Reliability <a class="anchor" href="#reliability" aria-label="Link to this section">#</a></h2>
-
-  <p>This is community-run infrastructure offered as a public good, with no SLA. It is meant for development, previews, demos, CI, and giving ephemeral machines an address. It is not meant to sit in the critical path of a production system that depends on a free third party — for that, run your own from the source above, on a domain you control. That the code is MIT-licensed and trivially self-hostable is the point: there is nothing to be locked into.</p>
-
-  <h2 id="abuse">Abuse <a class="anchor" href="#abuse" aria-label="Link to this section">#</a></h2>
-
-  <p>A free wildcard DNS service gets misused, and we would rather hear about it. Report a hostname to <a href="mailto:abuse@open-domain.com">abuse@open-domain.com</a> and we will act on phishing, malware, and command-and-control. What we can do is stop an address from resolving under our suffixes; what we cannot do is remove content we never hosted, or tell you who used a name, because query logs truncate the client address before writing it (see <a href="/privacy.html">privacy</a>). The <a href="/abuse.html">abuse page</a> explains both sides plainly, including how to reach the host directly — which is usually faster than reaching us.</p>
-
-  <h2 id="sponsor">Sponsor <a class="anchor" href="#sponsor" aria-label="Link to this section">#</a></h2>
-
-  <p>Open-Domain is free and intends to stay free. Running authoritative nameservers costs something; keeping the service stateless keeps that cost small, and <a href="https://github.com/sponsors/kwkuh">sponsors</a> cover the rest.</p>
-
-  <hr />
-  <footer>
-    <a href="https://github.com/kwkuh/open-domain">Source on GitHub</a> ·
-    <a href="/llms.txt">llms.txt</a> ·
-    <a href="/index.md">Markdown</a> ·
-    <a href="/abuse.html">Abuse</a> ·
-    <a href="/terms.html">Terms</a> ·
-    <a href="/privacy.html">Privacy</a> ·
-    MIT licensed ·
-    In the tradition of <a href="https://nip.io">nip.io</a> and <a href="https://sslip.io">sslip.io</a>
+  <footer class="od-footer">
+    <div>
+      <strong style="color:var(--bone);">OPEN-DOMAIN</strong> &middot; MIT License &middot; Built in <a href="https://blood-lang.org" target="_blank" rel="noopener">Blood</a> by <a href="https://github.com/kwkuh" target="_blank" rel="noopener">Kukuh Laksana</a>
+    </div>
+    <div class="od-footer-links">
+      <a href="https://github.com/kwkuh/open-domain" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/kwkuh/open-domain/blob/main/SKILL.md" target="_blank" rel="noopener">SKILL.md</a>
+      <a href="/llms.txt">llms.txt</a>
+      <a href="https://exa.ai/oss" target="_blank" rel="noopener">Exa OSS</a>
+      <a href="https://blood-lang.org" target="_blank" rel="noopener">Blood Lang</a>
+    </div>
   </footer>
 
-</main>
+  <script src="/app.js"></script>
 </body>
 </html>

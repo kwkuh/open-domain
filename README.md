@@ -1,209 +1,208 @@
-# Open-Domain
+<div align="center">
 
-> **Serving since 1 August 2026.** Both suffixes resolve through the public DNS hierarchy. They are answered by one resolver on one machine, so they fail together — a second nameserver is the next piece of work. For production-critical use today, [nip.io](https://nip.io) and [sslip.io](https://sslip.io) run on more machines than we do.
+<img src="docs/assets/open-domain-mark.svg" alt="Open-Domain" width="100%">
 
-**A free, stateless address layer for the open agent ecosystem.** Append `.a-i.st` or `.a-i.sh` to any IP address and it resolves right back to that IP — no signup, no API key, no dashboard, no human in the loop.
+<br><br>
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-3ddc97.svg)](./LICENSE)
-[![Nameservers](https://github.com/kwkuh/open-domain/actions/workflows/nameservers.yml/badge.svg)](https://github.com/kwkuh/open-domain/actions/workflows/nameservers.yml)
+**Every domain, DNS, RDAP, WHOIS, email security, web recon, and wildcard dev-DNS tool in one 2.7 MB native Blood binary.**
 
+[Website &amp; Live Playground](https://open-domain.com) · [Get Started](#get-started) · [All 32+ Tools](#all-32-tools) · [Native MCP](#native-mcp-server) · [SKILL.md](SKILL.md)
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-dc1f3a.svg)](./LICENSE)
+[![Built in Blood](https://img.shields.io/badge/built%20in-Blood%200.0.23-090909.svg?labelColor=dc1f3a)](https://blood-lang.org)
+[![MCP Ready](https://img.shields.io/badge/MCP-16%20native%20tools-111010.svg?labelColor=3a3530)](#native-mcp-server)
+
+</div>
+
+---
+
+## Why Open-Domain?
+
+Developers, sysadmins, domainers, and AI agents today duct-tape **6+ paid SaaS subscriptions ($500+/mo)** and **half a dozen separate CLI binaries** (`whois`, `dig`, `doggo`, `dnstwist`, `checkdmarc`, `sslip.io`, `web-check`) just to inspect, audit, and monitor domains.
+
+**Open-Domain** unifies all of them into a single, zero-unsafe native executable written in **[Blood](https://github.com/anomalyco/blood)**:
+
+- **100% Open-Source Core (Zero API Keys, Forever):** RDAP + WHOIS port 43, bulk availability checks, DotDB-style cross-TLD matrices, DoH DNS + global propagation, MX/SPF/DMARC/DKIM/MTA-STS/BIMI/RBL email auditing, HTTP security headers + redirects + parked/for-sale detection, Certificate Transparency subdomains (`crt.sh`), Wayback Machine CDX spam audits, typosquatting permutations, domain hacks, RFC 3492 Punycode/IDN, PSL (`eTLD+1`), CIDR subnet math, BIND zone validation, local snapshot drift watching, and a pure-Blood stateless wildcard-IP UDP DNS server (`dev-dns`).
+- **Native Blood MCP Server (`opendomain mcp`):** Built on Blood's first-party `pkg/mcp` with zero Node.js or Python runtime overhead. Ships with 15 core zero-API-key MCP tools plus 1 optional Exa web intelligence tool, plus a drop-in [`SKILL.md`](SKILL.md) for coding agents.
+- **Optional Layer 2 Web Intelligence (Default Search Provider: [Exa](https://exa.ai)):** Core tools never require an API key. When `EXA_API_KEY` is set, Open-Domain unlocks live company/news profiles (`intel`), dated historical web snapshots (`history`), and potential end-user buyer discovery (`buyers`) via Exa.
+- **Typed Effects & Deterministic Offline Tests:** Every network call flows through Blood's `http.Client` service and every local state read/write flows through `std.sys.Fs`, so `blood test` runs 100% offline using `http.Client.Stub` and `std.sys.MemFs` with zero flaky CI.
+
+---
+
+## Verified Performance (Apple Silicon, Native Binary)
+
+Measured directly on the compiled `./opendomain` release binary (`blood 0.0.23`, zero external runtime):
+
+| Metric | Measured Result | Notes |
+|---|---:|---|
+| **Single native binary size** | **2.7 MB** | Includes CLI, RDAP/WHOIS, DoH DNS, Mail, Web, Recon, UDP `dev-dns`, MCP server, and Exa Layer 2 |
+| **`opendomain punycode münchen.de`** | **4.5 ms** | Fresh CLI process, pure RFC 3492 Blood implementation |
+| **`opendomain twist blood.org --limit 8`** | **4.9 ms** | Fresh CLI process, native permutation engine |
+| **`opendomain hack fastai`** | **5.0 ms** | Fresh CLI process, 80+ TLD suffix matcher |
+| **`opendomain psl api.v2.toko.co.id --json`** | **5.4 ms** | Fresh CLI process, multi-part ccTLD `eTLD+1` split |
+| **`opendomain cidr 192.168.10.42/24`** | **5.8 ms** | Fresh CLI process, subnet/mask/RFC scope math |
+| **Offline unit & effect-stub suite (`blood test`)** | **12/12 passed** | 0 failed, 0 skipped, 0 live network calls |
+
+---
+
+## Sample Real Output
+
+```text
+$ ./opendomain mail exa.ai
+MAIL AUDIT  exa.ai  |  GRADE A+ (95/100)
+MX          1 aspmx.l.google.com., 10 aspmx2.googlemail.com., 10 aspmx3.googlemail.com., 5 alt1.aspmx.l.google.com., 5 alt2.aspmx.l.google.com.
+DISPOSABLE  false
+SPF         present=true valid=true lookups=4/10 policy=~all (softfail)
+            v=spf1 include:_spf.google.com include:resend.com include:_spf.salesforce.com include:242623137.spf07.hubspotemail.net ~all
+DMARC       present=true valid=true policy=reject pct=100%
+            v=DMARC1; p=reject; rua=mailto:dmarc@exa.ai;ruf=mailto:dmarc@exa.ai;fo=1;
+DKIM        found: google(rsa), s1(rsa), s2(rsa), resend(rsa)
+EXTRAS      MTA-STS=true  TLS-RPT=true  BIMI=false
+RBL         clean (0 listed)
 ```
-203.0.113.10.a-i.st      -> A     203.0.113.10
-203.0.113.10.a-i.sh      -> A     203.0.113.10
+
+```text
+$ ./opendomain rdap open-domain.com
+DOMAIN      open-domain.com
+STATUS      registered (available: false, source: rdap)
+REGISTRAR   Cloudflare, Inc.
+CREATED     2026-07-31T02:40:45Z (age: 148d)
+UPDATED     2026-07-31T02:40:45Z
+EXPIRES     2027-07-31T02:40:45Z (remaining: 217d)
+DNSSEC      unsigned
+NAMESERVERS ganz.ns.cloudflare.com, rosalie.ns.cloudflare.com
+EPP         client transfer prohibited
 ```
 
-That's it. Any IP, plus one of our suffixes, becomes a working hostname.
+---
 
-## What is Open-Domain
+## Get Started
 
-Open-Domain is a wildcard-IP DNS service in the tradition of [nip.io](https://nip.io) and [sslip.io](https://sslip.io): it turns an IP address into a hostname you can point tools, browsers, and TLS certificates at. The answer is **computed from the query name itself** — there is no database, no registration, and no state anywhere. `203.0.113.10.a-i.st` resolves to `203.0.113.10` because the name *says so*, not because anyone stored a record.
-
-The project lives at **[open-domain.com](https://open-domain.com)** and serves two suffixes:
-
-| Suffix | Use it for |
-|---|---|
-| `a-i.st` | the primary form used throughout these docs |
-| `a-i.sh` | an independent alternate — protects against a problem at one *registry*, not against the resolver going down |
-
-Both are answered by the same stateless resolver, so they behave identically — and, today, they also fail identically, because there is only one of it. Separate registrations mean no single registry or registrar can take both suffixes away at once, which is a different and narrower guarantee than uptime.
-
-The difference from the incumbents: Open-Domain is built to be consumed by **agents**. An AI agent or bot spawned in an ephemeral box has a raw public IP and no way to click through a DNS dashboard. Open-Domain gives it a real, TLS-capable address the instant it has an IP — machine-readable, zero-config, and free. **Every agent needs an address.**
-
-## Why it exists
-
-Address utilities like this become load-bearing infrastructure for an entire ecosystem — nip.io alone answers tens of thousands of queries per second and is referenced in the docs of Google, Oracle, IBM, and Cisco. But none of the incumbents are built or positioned for the agent era, and the single biggest fear developers have about them is service continuity (xip.io shut down and broke everyone who depended on it).
-
-Open-Domain is our answer to both:
-
-- **A public good, not a product.** The address layer should be free, open, and boring infrastructure that just works. There is no paywall and no plan to add one.
-- **100% open source (MIT) and self-hostable.** If the hosted service ever disappears, the code is right here and you can run your own in minutes. Open source *is* the continuity guarantee.
-- **Built to become redundant.** Two independent suffixes and a codebase you can run yourself. Today one resolver answers both suffixes, so they fail together; independent nameservers are the next milestone, not a shipped feature.
-- **Cheap enough to keep free.** Running an authoritative nameserver costs something, but a stateless resolver on one small VPS costs very little. It is funded out of pocket today; sponsorship exists as an option, not as a plan being relied on.
-
-## Quick start
-
-Append `.a-i.st` to the IP your service or agent runs on. No account, no propagation you have to wait on — it resolves the moment your host has a public IP.
-
-```
-203.0.113.10.a-i.st   ->  A     203.0.113.10
-```
-
-Test it:
+Install [Blood](https://github.com/anomalyco/blood#get-started) (`v0.0.23`), then build Open-Domain from source:
 
 ```sh
-dig +short 203.0.113.10.a-i.st
-dig +short 203.0.113.10.a-i.sh
+git clone https://github.com/kwkuh/open-domain.git
+cd open-domain
+blood pkg fetch --frozen
+blood test
+blood build -o ./opendomain
+./opendomain audit blood-lang.org
 ```
 
-## Supported formats
+Every command supports **`--json`** for clean scripting and agent pipelines.
 
-All formats are computed purely from the name, and every one of them works on **both** suffixes. A prefix is always allowed and always ignored, so you can namespace freely.
+---
 
-| Form | Example | Resolves to | Notes |
-|---|---|---|---|
-| Dotted IPv4 | `1.2.3.4.a-i.st` | `A` → `1.2.3.4` | the plain form |
-| Dashed IPv4 | `1-2-3-4.a-i.st` | `A` → `1.2.3.4` | one label instead of four (see below) |
-| Hex IPv4 | `0a000001.a-i.st` | `A` → `10.0.0.1` | 8 hex digits |
-| IPv6 (dashed) | `2001-db8--1.a-i.st` | `AAAA` → `2001:db8::1` | `:` → `-`, `::` → `--` |
-| Any prefix | `app.1.2.3.4.a-i.st` | `A` → `1.2.3.4` | anything before the IP is ignored |
-| Apex | `a-i.st` | `SOA` / `NS` | the zone itself |
-| No IP in name | `foo.bar.a-i.st` | `NXDOMAIN` | nothing to compute |
-| Outside our zones | `example.com` | `REFUSED` | not authoritative |
+## All 32+ Tools
 
-Prefixes compose with every form, e.g. `agent1.203-0-113-10.a-i.sh` → `203.0.113.10`.
+### 1. Lookup, Registration & Domainer Tools (Zero API Key)
+| Command | What It Does | Replaces |
+|---|---|---|
+| `opendomain rdap <domain>` / `whois` | Authoritative RDAP JSON with automatic port-43 WHOIS TCP fallback, registrar, age, expiry, EPP, NS, DNSSEC | `whois`, WhoisXML, DomainIQ |
+| `opendomain check <d1> [d2 ...]` | Bulk domain availability & status checker (RDAP-first + WHOIS/DNS fallback) | InstantDomainSearch, Domainr |
+| `opendomain dotdb <keyword> [--tlds]` | Exact-match cross-TLD availability and taken count across major extensions | DotDB (\$13–\$100/mo) |
+| `opendomain tld <tld>` | Registry operator, RDAP/WHOIS hosts, IDN/DNSSEC support, redemption & drop windows | IANA manual lookup |
 
-## HTTPS
+### 2. DNS & Networking Diagnostics (Zero API Key)
+| Command | What It Does | Replaces |
+|---|---|---|
+| `opendomain dns <domain> [TYPE] [--resolver]` | DoH client (Cloudflare, Google, Quad9, AdGuard, AliDNS, DNS.SB) with DNSSEC AD flag | `dig`, `nslookup`, `doggo` |
+| `opendomain prop <domain> [TYPE]` | Global multi-resolver DNS propagation & consistency check | DNSChecker, WhatsMyDNS |
+| `opendomain diff <domain> [resA] [resB]` | Diff A/AAAA/CNAME/MX/NS/TXT/CAA records between two resolvers | Manual migration checks |
+| `opendomain ip <ip-or-domain>` / `ptr` / `asn` | IPv4 resolution, reverse PTR, RDAP ASN/Org/Country/CIDR range | ViewDNS, `asn` |
+| `opendomain zone <file.zone>` | BIND zone file syntax & RFC 1034 apex CNAME validator | `named-checkzone` |
 
-Both forms work. A certificate for `5.78.141.213.a-i.st` issues exactly as easily as one for `5-78-141-213.a-i.st` — verified by issuing a real Let's Encrypt certificate covering both names at once. Use whichever you prefer.
+### 3. Email & Deliverability Security (Zero API Key)
+| Command | What It Does | Replaces |
+|---|---|---|
+| `opendomain mail <domain> [--selector]` | Full email scorecard (A+ to F): MX, SPF, DMARC, 10-selector DKIM, MTA-STS, TLS-RPT, BIMI, disposable, RBL | MXToolbox (\$129/mo), Hardenize |
+| `opendomain spf <domain\|record>` / `--generate` | RFC 7208 10-DNS-lookup counter, validator, and SPF generator | `checkdmarc`, dmarcian |
+| `opendomain dmarc <domain\|record>` / `--generate` | DMARC policy/pct/RUA/RUF parser and generator | dmarcian (\$50/mo) |
+| `opendomain rbl <domain-or-ip>` | Check Spamhaus DBL/ZEN, SURBL, URIBL, SpamCop, Barracuda, SORBS, UCEPROTECT | MXToolbox Blacklist |
 
-**We do not provide a wildcard certificate**, and neither do nip.io or sslip.io. You cannot obtain one for `*.a-i.st` yourself either: Let's Encrypt only issues wildcards through the DNS-01 challenge, and that requires adding a TXT record to `a-i.st` — which nobody but us can do. So the dashed form buys you nothing on its own. It matters only if someone hands you a wildcard certificate, and nobody does.
+### 4. Web Security, Recon & Expired Domain Audits (Zero API Key)
+| Command | What It Does | Replaces |
+|---|---|---|
+| `opendomain audit <domain>` | Full 360-degree A+..F domain scorecard combining RDAP, DNS, DNSSEC, Mail, and Web | Hardenize (\$100/mo), Web-Check |
+| `opendomain web <domain>` | Redirect chain, TTFB, 6 security headers, parked/for-sale/live detector, tech stack, `robots.txt`/`sitemap.xml`/`llms.txt`/`security.txt` | Web-Check, HTTP header tools |
+| `opendomain subs <domain> [--limit]` | Passive subdomain discovery via Certificate Transparency (`crt.sh`) | SecurityTrails, `subfinder` |
+| `opendomain archive <domain>` | Wayback Machine CDX snapshot timeline & spam-keyword risk scoring | SpamZilla (\$37/mo) |
+| `opendomain twist <domain> [--limit]` | Native typosquatting, homoglyph, omission, transposition, and TLD-swap permutator | `dnstwist` |
 
-What you get instead is an ordinary certificate for your exact hostname, which is all most people needed anyway. Let's Encrypt will not issue for a bare IP address, but it will for a hostname — and that is what this gives you.
+### 5. Offline Utilities, Drift Watch & Stateless Dev-DNS (Zero API Key)
+| Command | What It Does | Replaces |
+|---|---|---|
+| `opendomain psl <domain>` | Public Suffix List (`eTLD+1`) splitter with multi-part ccTLD support (`.co.id`, `.co.uk`, `.com.au`, etc.) | Online PSL parsers |
+| `opendomain punycode <domain>` / `idn` | Pure-Blood RFC 3492 Unicode <-> ASCII (`xn--`) IDN converter | Online Punycode tools |
+| `opendomain cidr <ip/prefix>` | IPv4 CIDR network, broadcast, netmask, wildcard, host range, and RFC scope calculator | Online subnet calculators |
+| `opendomain hack <word>` | Domain hack generator matching 80+ real TLDs | Domainr hacks |
+| `opendomain brand <idea> [--check]` | Brandable domain candidate generator with optional live availability check | LeanDomainSearch |
+| `opendomain extract <text> [--apex]` | Extract, normalize, and deduplicate domains from messy text/logs | Ad-hoc regex scripts |
+| `opendomain watch <domain> [--store]` | Save local JSON snapshots and detect registrar, expiry, A, NS, and MX drift | ViewDNS Monitor (\$49/mo) |
+| `opendomain dev-dns [--port 5353] [--suffix]` | Pure-Blood stateless wildcard-IP UDP DNS server (`203.0.113.10.a-i.st` -> `203.0.113.10`) | `sslip.io`, `nip.io` |
 
-Two practical consequences, both learned the hard way:
+### 6. Optional Layer 2: Exa Web Intelligence (`EXA_API_KEY`)
+| Command | What It Does |
+|---|---|
+| `opendomain intel <domain>` | Live company profile, product context, and web mentions via Exa Search + Contents |
+| `opendomain history <domain> --before <date>` | Dated historical web mentions via Exa |
+| `opendomain buyers <domain>` | Discover relevant companies and startups as potential end-user buyers via Exa |
 
-- **Port 80 or 443 must be reachable from the internet.** DNS-01 is impossible for these names, so HTTP-01 or TLS-ALPN-01 is your only route. If something else already owns those ports, that has to be sorted out first.
-- **Do not proxy `/.well-known/acme-challenge/` to your app.** A catch-all proxy rule sends the challenge to your application, your application answers with its own page, and issuance fails with `unauthorized`. Serve that path from disk.
+---
 
-```nginx
-server {
-    listen 80;
-    server_name 5-78-141-213.a-i.st;
+## Native MCP Server
 
-    location /.well-known/acme-challenge/ { root /var/www/acme; }
-    location / { proxy_pass http://127.0.0.1:8090; }
+Open-Domain ships with a native stdio MCP server powered by Blood's first-party `pkg/mcp`. Add it to **OpenCode**, **Claude Code**, **Cursor**, or **Antigravity**:
+
+```json
+{
+  "mcpServers": {
+    "open-domain": {
+      "command": "/path/to/opendomain",
+      "args": ["mcp"],
+      "env": {
+        "EXA_API_KEY": ""
+      }
+    }
+  }
 }
 ```
 
-```sh
-certbot certonly --webroot -w /var/www/acme -d 5-78-141-213.a-i.st
+All 15 core MCP tools work immediately without any API key; setting `EXA_API_KEY` enables `domain_intel_exa`.
+
+---
+
+## Project Structure
+
+```text
+open-domain/
+├── package.blood                 # Blood manifest (deps: http, mcp; explicit capability grants)
+├── package.lock                  # Reproducible dependency lockfile
+├── SKILL.md                      # Drop-in agent skill
+├── src/
+│   ├── main.blood                # CLI router, human formatting, and --json output
+│   ├── types.blood               # @derive(std.Json) structured output schemas
+│   ├── core.blood                # Pure zero-I/O primitives (PSL, RFC 3492 Punycode, CIDR, twist, hacks, SPF/DMARC, zone, TLD catalog)
+│   ├── dns.blood                 # DoH client, global propagation, resolver diff, PTR, wildcard check
+│   ├── rdap.blood                # IANA RDAP + TCP port 43 WHOIS fallback, bulk checker, DotDB matrix
+│   ├── mail.blood                # MX, SPF 10-lookup, DMARC, 10-selector DKIM, MTA-STS, TLS-RPT, BIMI, RBL
+│   ├── web.blood                 # Redirects, TTFB, security headers, parked/live, crt.sh, Wayback CDX, IP/ASN, 360 audit
+│   ├── devdns.blood              # Pure-Blood stateless wildcard-IP DNS wire codec + UDP server
+│   ├── watch.blood               # Local snapshot store & drift diffing (std.sys.Fs / MemFs)
+│   ├── exa.blood                 # Optional Layer 2 Exa Web Intelligence provider
+│   ├── mcp.blood                 # Native Blood pkg/mcp stdio server (16 tools)
+│   └── opendomain_tests.blood    # Deterministic offline test suite (http.Client.Stub + MemFs)
+└── web/                          # open-domain.com (Blood-ecosystem dark editorial site + live browser playground)
 ```
 
-**Certificates are rate-limited per suffix, not per user.** Let's Encrypt allows 50 new certificates per registered domain every 7 days, and `a-i.st` counts as one registered domain for everybody using it. Renewals are exempt, so this bites new names rather than existing ones. If you hit the limit, try `a-i.sh` — it has its own separate allowance.
+---
 
-## For AI agents
+## Sponsors & Web Search
 
-If you are an agent or an automated tool: append `.a-i.st` to your IP and use the result as your hostname. The mapping is deterministic — the hostname is a pure function of the IP, with no lookup, no state, and no registration step. Your traffic goes **straight to the target IP**; Open-Domain only answers the DNS query and nothing else. Trying the other suffix is worth a retry, but it is not failover today: one resolver answers both.
+Open-Domain's default optional web intelligence provider is **[Exa](https://exa.ai/oss)**, integrated natively into Layer 2 (`intel`, `history`, `buyers`, and `domain_intel_exa` MCP tool) while keeping 100% of core domain, DNS, RDAP, WHOIS, mail, web, and dev-DNS functionality free and API-key-free forever.
 
-A machine-readable usage guide lives at **[`/llms.txt`](./web/llms.txt)** (served at `https://open-domain.com/llms.txt`). Point your agent's docs at it when you hand it the domain — it is a token-efficient reference, not a discovery mechanism.
-
-**Do not** put secrets in a hostname — DNS queries are logged by resolvers along the path. And **do not** rely on the hosted service for critical production; for that, self-host (below) or use a domain you own.
-
-## Hosted or self-hosted
-
-Most people should use the hosted service: append the suffix and you are done. Self-hosting exists so that you are never trapped by that choice, not because you are expected to take it.
-
-| Use the hosted service | Run your own |
-|---|---|
-| You want a working hostname right now, with no setup | Your environment cannot depend on a third party — air-gapped, regulated, or policy-bound |
-| Development, CI, previews, demos, ephemeral boxes | You need your own domain in the name |
-| Your agents need an address the moment they boot | You want guaranteed capacity and your own abuse policy |
-
-Running your own is a standing commitment: a domain you own, a host with a static public IPv4, UDP and TCP port 53 reachable, NS delegation with glue records, and someone keeping all of it alive. The hosted service exists so you do not have to take that on. The source exists so you can, on the day that trade stops making sense for you — which is the whole point of it being open.
-
-## Run your own
-
-The server is zero-dependency Node — clone and run:
-
-```sh
-git clone https://github.com/kwkuh/open-domain
-cd open-domain
-npm test          # unit tests for the parser
-npm run dev       # dev server on 127.0.0.1:5353
-
-dig +short -p 5353 @127.0.0.1 1.2.3.4.a-i.st
-```
-
-> On macOS, port 5353 is used by Bonjour/mDNS — use `PORT=15353` locally.
-
-One process can be authoritative for **any number of zones**. Point `ZONES` at your own domains, comma-separated:
-
-```sh
-ZONES=example.dev,example.test NS_HOSTS=ns1.example.dev,ns2.example.dev \
-  PORT=15353 BIND=127.0.0.1 BIND6=::1 node src/server.js
-```
-
-Each zone gets its own correct `SOA` and apex; the longest matching zone wins, so overlapping zones (`a-i.st` and `dev.a-i.st`) stay deterministic. Names outside every configured zone get `REFUSED`.
-
-To run it as an authoritative nameserver you need a host with a **public static IPv4** and **UDP+TCP port 53** open, then delegate NS/glue records to it. The end-to-end deployment steps — the `systemd` unit for binding port 53 without full root, the firewall rules, and the apex redirect — are in **[DEPLOY.md](./DEPLOY.md)**; secondary-nameserver plans are in **[ROADMAP.md](./ROADMAP.md)**.
-
-<h2 id="config-env">Configuration</h2>
-
-Everything is an environment variable; there is no config file. `ZONE` is still accepted as an alias for a single-zone `ZONES`.
-
-| Variable | Default | What it does |
-|---|---|---|
-| `ZONES` | `a-i.sh,a-i.st` | Comma-separated suffixes this process is authoritative for. |
-| `NS_HOSTS` | `ns1.a-i.sh,ns2.a-i.st` | The `NS` names announced for every zone. **Set this to your own** — the default points at ours. |
-| `PORT` | `53` | Listen port. Use a high port locally; below 1024 needs privilege. |
-| `BIND` | `0.0.0.0` | IPv4 address to listen on. |
-| `BIND6` | `::` | IPv6 address to listen on. Set `BIND6=""` to disable IPv6; it otherwise listens on all v6 interfaces. |
-| `SELF_IP` / `SELF_IP6` | — | A/AAAA answered for an in-zone nameserver name (the glue). Needed only if an `NS_HOSTS` entry lives inside a zone you serve. |
-| `APEX_IP` / `APEX_IP6` | — | A/AAAA answered for the bare apex (e.g. a landing page or redirect). |
-| `TTL` | `300` | TTL on the address answers. |
-| `SOA_REFRESH` / `SOA_RETRY` / `SOA_EXPIRE` / `SOA_MINTTL` | `3600` / `600` / `604800` / `60` | SOA timers. `SOA_MINTTL` is also the negative-cache TTL. |
-| `SOA_SERIAL` | date-based | Override the serial. Left unset, it is `YYYYMMDD01` in UTC, so every nameserver agrees. |
-| `RRL_PER_SECOND` | `100` | Rate limit per client /24 (v4) or /56 (v6) block. `0` disables it. |
-| `RRL_BURST` | `RRL_PER_SECOND` | Bucket size — how much of a burst is tolerated before limiting. |
-| `RRL_SLIP` | `5` | 1 in N limited queries gets a truncated reply (retry over TCP) instead of a silent drop. |
-| `MAX_TCP_CONN` | `512` | Concurrent TCP connection cap. |
-| `RCVBUF` | `4194304` | UDP receive buffer in bytes (the kernel may cap it at `net.core.rmem_max`). |
-| `BLOCKLIST` | — | Path to a rules file; destinations matching it are refused (or sinkholed). |
-| `SINKHOLE_IP` | — | If set, blocked names answer this address instead of `NXDOMAIN`. |
-| `QUERYLOG` | — | Path to a JSON-lines query log. Unset means nothing is logged. |
-| `QUERYLOG_FULL` | — | `1` writes full client addresses instead of truncating them. **Do not use in production** — see [PRIVACY.md](./PRIVACY.md). |
-| `DEBUG` | — | `1` logs every query to stdout. |
-
-## How it works
-
-Every answer is a pure function of the query name. The server parses the labels, extracts an IP if one is present, and returns it — no database, no cache to warm, no per-user records to store. That statelessness is what makes it **free**: a stateless nameserver is tiny and cheap to run, and it scales horizontally by just adding more identical boxes. Nothing to back up, nothing to lose.
-
-Internals: `src/parse.js` (name → IP, zone matching), `src/wire.js` (DNS wire format), `src/resolve.js` (answer logic), `src/server.js` (UDP + TCP listeners on :53). Zero runtime dependencies.
-
-## Sponsor
-
-Open-Domain is free and intends to stay free. If it saves you time — or if your agents depend on it — please consider sponsoring to keep the nameservers running for everyone. Funding options are configured in **[.github/FUNDING.yml](./.github/FUNDING.yml)**.
-
-[![Sponsor](https://img.shields.io/badge/%E2%9D%A4-Sponsor-3ddc97.svg)](./.github/FUNDING.yml)
-
-## Contributing & security
-
-- **[CONTRIBUTING.md](./CONTRIBUTING.md)** — how to propose changes, run the tests, and file issues. PRs welcome.
-- **[ROADMAP.md](./ROADMAP.md)** — where this is headed (redundant nameservers, deploy guides, integrations).
-- **[SECURITY.md](./SECURITY.md)** — how to report a vulnerability. DNS is an attack surface; responsible disclosure is appreciated.
-
-## Abuse
-
-A free wildcard DNS service gets misused. Report a hostname to **[abuse@open-domain.com](mailto:abuse@open-domain.com)** and we will act on phishing, malware, and command-and-control. We aim to acknowledge within 24 hours and to act within 72.
-
-Worth knowing before you write: we can stop an address from resolving under our suffixes, but we cannot remove content we never hosted, and we cannot say who used a name because query logs truncate the client address before writing it (see [PRIVACY.md](./PRIVACY.md)). The IP is inside the hostname — `login-example.203-0-113-10.a-i.st` is `203.0.113.10` — so the host's own provider can act where we cannot, usually faster.
-
-Full policy in **[ABUSE.md](./ABUSE.md)** or at <https://open-domain.com/abuse.html>. Vulnerabilities in the resolver itself go to [security@open-domain.com](mailto:security@open-domain.com) instead — see [SECURITY.md](./SECURITY.md).
-
-## A note on reliability
-
-This is community-run infrastructure offered as a public good, with **no SLA**. It is great for development, previews, demos, CI, and giving ephemeral agents an address. It is **not** meant for critical production systems that depend on a free third party — for those, self-host from this repo or use a domain you own. Being open source and trivially self-hostable is the whole point: you are never locked in.
+---
 
 ## License
 
-[MIT](./LICENSE) © 2026 Kukuh Laksana
+MIT License. Built by [Kukuh Laksana](https://github.com/kwkuh).

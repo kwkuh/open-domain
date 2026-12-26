@@ -1,0 +1,372 @@
+namespace opendomain.types
+
+@derive(std.Json)
+pub struct PslParts {
+    pub input: str
+    pub normalized: str
+    pub ascii: str
+    pub valid: bool
+    pub subdomain: str
+    pub sld: str
+    pub tld: str
+    pub apex: str
+    pub is_idn: bool
+}
+
+@derive(std.Json)
+pub struct PunycodeResult {
+    pub input: str
+    pub ascii: str
+    pub unicode: str
+    pub is_idn: bool
+}
+
+@derive(std.Json)
+pub struct CidrInfo {
+    pub input: str
+    pub ip: str
+    pub prefix: u8
+    pub network: str
+    pub broadcast: str
+    pub netmask: str
+    pub wildcard: str
+    pub first_host: str
+    pub last_host: str
+    pub total_addresses: u64
+    pub usable_hosts: u64
+    pub ip_class: str
+    pub scope: str
+}
+
+@derive(std.Json)
+pub struct TldInfo {
+    pub tld: str
+    pub kind: str
+    pub registry: str
+    pub rdap_url: str
+    pub whois_server: str
+    pub supports_idn: bool
+    pub supports_dnssec: bool
+    pub redemption_days: u64
+    pub pending_delete_days: u64
+    pub notes: str
+}
+
+@derive(std.Json)
+pub struct DomainPermutation {
+    pub domain: str
+    pub fuzzer: str
+}
+
+@derive(std.Json)
+pub struct DomainHack {
+    pub domain: str
+    pub word: str
+    pub tld: str
+}
+
+@derive(std.Json)
+pub struct ZoneIssue {
+    pub line: u64
+    pub severity: str
+    pub message: str
+}
+
+@derive(std.Json)
+pub struct ZoneValidation {
+    pub valid: bool
+    pub record_count: u64
+    pub origin: str
+    pub default_ttl: str
+    pub issues: Vec<ZoneIssue>
+}
+
+@derive(std.Json)
+pub struct DnsAnswer {
+    pub name: str
+    pub rtype: str
+    pub ttl: u64
+    pub data: str
+}
+
+@derive(std.Json)
+pub struct DnsQueryResult {
+    pub domain: str
+    pub rtype: str
+    pub resolver: str
+    pub status: u64
+    pub status_name: str
+    pub ad_dnssec: bool
+    pub latency_ms: u64
+    pub answers: Vec<DnsAnswer>
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct PropagationEntry {
+    pub resolver: str
+    pub location: str
+    pub status: str
+    pub latency_ms: u64
+    pub values: Vec<str>
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct PropagationResult {
+    pub domain: str
+    pub rtype: str
+    pub consistent: bool
+    pub resolvers_checked: u64
+    pub results: Vec<PropagationEntry>
+}
+
+@derive(std.Json)
+pub struct DnsDiffEntry {
+    pub rtype: str
+    pub status: str
+    pub left_values: Vec<str>
+    pub right_values: Vec<str>
+}
+
+@derive(std.Json)
+pub struct DnsDiffResult {
+    pub domain: str
+    pub left_resolver: str
+    pub right_resolver: str
+    pub identical: bool
+    pub diffs: Vec<DnsDiffEntry>
+}
+
+@derive(std.Json)
+pub struct RdapResult {
+    pub domain: str
+    pub source: str
+    pub available: bool
+    pub status_label: str
+    pub registrar: str
+    pub created_at: str
+    pub updated_at: str
+    pub expires_at: str
+    pub age_days: i64
+    pub days_until_expiry: i64
+    pub epp_statuses: Vec<str>
+    pub nameservers: Vec<str>
+    pub dnssec_signed: bool
+    pub raw_summary: str
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct BulkCheckItem {
+    pub domain: str
+    pub available: bool
+    pub status: str
+    pub source: str
+    pub expires_at: str
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct BulkCheckResult {
+    pub total: u64
+    pub available_count: u64
+    pub registered_count: u64
+    pub unknown_count: u64
+    pub items: Vec<BulkCheckItem>
+}
+
+@derive(std.Json)
+pub struct DotDbResult {
+    pub keyword: str
+    pub checked_tlds: u64
+    pub taken_count: u64
+    pub available_count: u64
+    pub taken: Vec<str>
+    pub available: Vec<str>
+    pub items: Vec<BulkCheckItem>
+}
+
+@derive(std.Json)
+pub struct SpfAudit {
+    pub present: bool
+    pub raw: str
+    pub valid: bool
+    pub lookup_count: u64
+    pub exceeds_rfc_limit: bool
+    pub all_qualifier: str
+    pub includes: Vec<str>
+    pub warnings: Vec<str>
+}
+
+@derive(std.Json)
+pub struct DmarcAudit {
+    pub present: bool
+    pub raw: str
+    pub valid: bool
+    pub policy: str
+    pub subdomain_policy: str
+    pub pct: u64
+    pub rua: Vec<str>
+    pub ruf: Vec<str>
+    pub warnings: Vec<str>
+}
+
+@derive(std.Json)
+pub struct DkimHit {
+    pub selector: str
+    pub fqdn: str
+    pub found: bool
+    pub key_type: str
+    pub snippet: str
+}
+
+@derive(std.Json)
+pub struct RblHit {
+    pub list_name: str
+    pub zone: str
+    pub listed: bool
+    pub return_code: str
+}
+
+@derive(std.Json)
+pub struct MailAuditResult {
+    pub domain: str
+    pub mx_records: Vec<str>
+    pub has_mx: bool
+    pub is_disposable: bool
+    pub spf: SpfAudit
+    pub dmarc: DmarcAudit
+    pub dkim_hits: Vec<DkimHit>
+    pub mta_sts_present: bool
+    pub tls_rpt_present: bool
+    pub bimi_present: bool
+    pub rbl_hits: Vec<RblHit>
+    pub grade: str
+    pub score: u64
+}
+
+@derive(std.Json)
+pub struct RedirectHop {
+    pub url: str
+    pub status: u16
+    pub location: str
+    pub latency_ms: u64
+}
+
+@derive(std.Json)
+pub struct SecurityHeaderCheck {
+    pub name: str
+    pub present: bool
+    pub value: str
+}
+
+@derive(std.Json)
+pub struct WebInspectResult {
+    pub domain: str
+    pub final_url: str
+    pub final_status: u16
+    pub ttfb_ms: u64
+    pub redirects: Vec<RedirectHop>
+    pub site_state: str
+    pub server_header: str
+    pub tech_signals: Vec<str>
+    pub security_headers: Vec<SecurityHeaderCheck>
+    pub headers_score: u64
+    pub has_robots_txt: bool
+    pub has_sitemap_xml: bool
+    pub has_llms_txt: bool
+    pub has_security_txt: bool
+    pub title: str
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct SubdomainResult {
+    pub domain: str
+    pub source: str
+    pub count: u64
+    pub subdomains: Vec<str>
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct WaybackResult {
+    pub domain: str
+    pub total_snapshots: u64
+    pub first_seen: str
+    pub last_seen: str
+    pub sample_urls: Vec<str>
+    pub spam_signals: Vec<str>
+    pub risk_level: str
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct IpAsnResult {
+    pub target: str
+    pub ip: str
+    pub ptr: str
+    pub asn: str
+    pub org: str
+    pub country: str
+    pub cidr: str
+    pub error: str
+}
+
+@derive(std.Json)
+pub struct FullAuditResult {
+    pub domain: str
+    pub grade: str
+    pub score: u64
+    pub rdap: RdapResult
+    pub a_records: Vec<str>
+    pub aaaa_records: Vec<str>
+    pub ns_records: Vec<str>
+    pub dnssec_valid: bool
+    pub mail: MailAuditResult
+    pub web: WebInspectResult
+    pub summary_notes: Vec<str>
+}
+
+@derive(std.Json)
+pub struct WatchSnapshot {
+    pub domain: str
+    pub captured_at: str
+    pub registrar: str
+    pub expires_at: str
+    pub a_records: Vec<str>
+    pub ns_records: Vec<str>
+    pub mx_records: Vec<str>
+    pub status: str
+}
+
+@derive(std.Json)
+pub struct WatchReport {
+    pub domain: str
+    pub changed: bool
+    pub changes: Vec<str>
+    pub previous: Option<WatchSnapshot>
+    pub current: WatchSnapshot
+}
+
+@derive(std.Json)
+pub struct ExaHit {
+    pub title: str
+    pub url: str
+    pub published_date: str
+    pub author: str
+    pub snippet: str
+}
+
+@derive(std.Json)
+pub struct ExaIntelResult {
+    pub domain: str
+    pub mode: str
+    pub provider: str
+    pub enabled: bool
+    pub query: str
+    pub summary: str
+    pub hits: Vec<ExaHit>
+    pub error: str
+}

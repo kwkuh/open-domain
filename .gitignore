@@ -1,4 +1,15 @@
-node_modules/
-*.log
+# Blood build outputs
+/opendomain
+/build/
+/target/
+*.o
+*.a
+*.dylib
+*.wasm
+.blood/
+
+# Local secrets and runtime state
 .env
 SECRETS.md
+*.log
+.opendomain-watch.json

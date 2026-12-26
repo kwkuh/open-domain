@@ -1,0 +1,227 @@
+namespace opendomain.tests
+
+// Comprehensive offline deterministic test suite powered by Blood Typed Effects:
+// `http.Client.Stub` replays DoH, RDAP, crt.sh, Wayback CDX, and Exa API fixtures
+// with zero live network calls, while `std.sys.MemFs` tests local watch snapshots.
+
+test "normalize_domain strips schemes, paths, ports, and trailing dots" {
+    assert opendomain.core.normalize_domain("https://API.Open-Domain.COM:8443/v1?x=1.") == "api.open-domain.com"
+    assert opendomain.core.normalize_domain("user@Mail.Example.Co.ID.") == "mail.example.co.id"
+    assert opendomain.core.is_valid_domain("open-domain.com")
+    assert opendomain.core.is_valid_domain("api.v2.toko.co.id")
+    assert !opendomain.core.is_valid_domain("-bad.com")
+    assert !opendomain.core.is_valid_domain("localhost")
+    assert !opendomain.core.is_valid_domain("123.456")
+}
+
+test "split_psl handles standard TLDs and multi-part ccTLDs accurately" {
+    let p1 = opendomain.core.split_psl("api.v2.toko.co.id")
+    assert p1.valid
+    assert p1.subdomain == "api.v2"
+    assert p1.sld == "toko"
+    assert p1.tld == "co.id"
+    assert p1.apex == "toko.co.id"
+
+    let p2 = opendomain.core.split_psl("docs.blood-lang.org")
+    assert p2.subdomain == "docs"
+    assert p2.sld == "blood-lang"
+    assert p2.tld == "org"
+    assert p2.apex == "blood-lang.org"
+
+    let p3 = opendomain.core.split_psl("crawl.a-i.sh")
+    assert p3.tld == "a-i.sh"
+    assert p3.sld == "crawl"
+    assert p3.apex == "crawl.a-i.sh"
+}
+
+test "RFC 3492 punycode round-trips Unicode and emoji IDNs" {
+    let a1 = opendomain.core.domain_to_ascii("münchen.de")
+    assert a1 == "xn--mnchen-3ya.de"
+    assert opendomain.core.domain_to_unicode(a1) == "münchen.de"
+
+    let a2 = opendomain.core.domain_to_ascii("büd.id")
+    assert a2.starts_with("xn--")
+    assert opendomain.core.domain_to_unicode(a2) == "büd.id"
+
+    let plain = opendomain.core.punycode_convert("open-domain.com")
+    assert !plain.is_idn
+    assert plain.ascii == "open-domain.com"
+}
+
+test "parse_cidr computes network, broadcast, mask, and RFC 1918 scope" {
+    let c = opendomain.core.parse_cidr("192.168.10.42/24")?
+    assert c.network == "192.168.10.0"
+    assert c.broadcast == "192.168.10.255"
+    assert c.netmask == "255.255.255.0"
+    assert c.wildcard == "0.0.0.255"
+    assert c.first_host == "192.168.10.1"
+    assert c.last_host == "192.168.10.254"
+    assert c.total_addresses == 256
+    assert c.usable_hosts == 254
+    assert c.scope == "Private (RFC 1918)"
+
+    let arpa = opendomain.core.reverse_ipv4_arpa("1.1.1.2")?
+    assert arpa == "2.1.1.1.in-addr.arpa"
+}
+
+test "extract_domains deduplicates and collapses to apex" {
+    let raw = "Visit https://docs.blood-lang.org/guide and api.blood-lang.org or mail@open-domain.com!"
+    let full = opendomain.core.extract_domains(raw, false)
+    assert full.len() == 3
+    let apex = opendomain.core.extract_domains(raw, true)
+    assert apex.len() == 2
+    assert apex.contains("blood-lang.org")
+    assert apex.contains("open-domain.com")
+}
+
+test "generate_permutations and generate_domain_hacks produce rich brand variants" {
+    let perms = opendomain.core.generate_permutations("blood.org", 40)
+    assert perms.len() > 20
+    let has_swap = false
+    for p in perms {
+        if p.fuzzer == "tld-swap" || p.fuzzer == "omission" { has_swap = true }
+    }
+    assert has_swap
+
+    let hacks = opendomain.core.generate_domain_hacks("fastai")
+    let found_ai = false
+    for h in hacks {
+        if h.domain == "fast.ai" { found_ai = true }
+    }
+    assert found_ai
+}
+
+test "SPF 10-lookup RFC 7208 auditor and DMARC parser/generator" {
+    let ok_spf = opendomain.core.parse_spf_record("v=spf1 include:_spf.google.com include:spf.cloudflare.net ~all")
+    assert ok_spf.present && ok_spf.valid
+    assert ok_spf.lookup_count == 2
+    assert !ok_spf.exceeds_rfc_limit
+
+    let bad_spf = opendomain.core.parse_spf_record("v=spf1 include:a include:b include:c include:d include:e include:f include:g include:h include:i include:j include:k -all")
+    assert bad_spf.lookup_count == 11
+    assert bad_spf.exceeds_rfc_limit
+    assert !bad_spf.valid
+
+    let gen_spf = opendomain.core.generate_spf_record(["_spf.google.com"], ["203.0.113.10"], "hard")
+    assert gen_spf == "v=spf1 include:_spf.google.com ip4:203.0.113.10 -all"
+
+    let dm = opendomain.core.parse_dmarc_record("v=DMARC1; p=reject; sp=quarantine; pct=100; rua=mailto:dmarc@open-domain.com")
+    assert dm.valid && dm.policy == "reject" && dm.subdomain_policy == "quarantine" && dm.rua.len() == 1
+    assert opendomain.core.generate_dmarc_record("reject", "dmarc@open-domain.com", "", 100) == "v=DMARC1; p=reject; rua=mailto:dmarc@open-domain.com"
+}
+
+test "BIND zone validator catches invalid A record and apex CNAME violation" {
+    let good_zone = "$$ORIGIN open-domain.com.\n$$TTL 300\n@ IN SOA ns1.open-domain.com. hostmaster.open-domain.com. 1 7200 900 1209600 300\n@ IN NS ns1.open-domain.com.\n@ IN A 203.0.113.10\n@ IN MX 10 mail.open-domain.com.\n"
+    let zv = opendomain.core.validate_zone(good_zone)
+    assert zv.valid
+    assert zv.record_count == 4
+
+    let bad_zone = "$$ORIGIN bad.com.\n@ IN SOA ns1.bad.com. admin.bad.com. 1 1 1 1 1\n@ IN CNAME other.com.\nwww IN A 999.999.1.1\n"
+    let bv = opendomain.core.validate_zone(bad_zone)
+    assert !bv.valid
+    assert bv.issues.len() >= 2
+}
+
+test "dev-dns stateless wildcard IPv4 parser and DNS wire encoder" {
+    let ip1 = opendomain.devdns.parse_wildcard_ipv4("203.0.113.10.a-i.st", "a-i.st")
+    assert ip1 is .Some(v) && v.text() == "203.0.113.10"
+
+    let ip2 = opendomain.devdns.parse_wildcard_ipv4("api.10-0-0-5.a-i.sh", "a-i.sh")
+    assert ip2 is .Some(v) && v.text() == "10.0.0.5"
+
+    let ip3 = opendomain.devdns.parse_wildcard_ipv4("a-i.st", "a-i.st")
+    assert ip3 is .None
+
+    // Build a minimal DNS query wire packet for 127.0.0.1.a-i.st (type A)
+    let pkt = std.bytes.Bytes.new()
+    pkt.push_u16_be(0x1234u16)
+    pkt.push_u16_be(0x0100u16)
+    pkt.push_u16_be(1u16)
+    pkt.push_u16_be(0u16)
+    pkt.push_u16_be(0u16)
+    pkt.push_u16_be(0u16)
+    let labels: Vec<str> = ["127", "0", "0", "1", "a-i", "st"]
+    for lb in labels {
+        pkt.push_byte(lb.len().to_u8())
+        pkt.push_str(lb)
+    }
+    pkt.push_byte(0u8)
+    pkt.push_u16_be(1u16)
+    pkt.push_u16_be(1u16)
+
+    let q_opt = opendomain.devdns.decode_dns_question(pkt.view_of())
+    assert q_opt is .Some(_)
+    if q_opt is .Some(q) {
+        assert q.qname == "127.0.0.1.a-i.st"
+        let resolved = opendomain.devdns.parse_wildcard_ipv4(q.qname, "a-i.st")
+        let resp = opendomain.devdns.build_dns_response(pkt.view_of(), q, resolved, 300u32)
+        let rb = resp.view_of()
+        // ANCOUNT == 1 and last 4 bytes == 127.0.0.1
+        assert rb[7] == 1u8
+        let n = rb.len()
+        assert rb[n - 4] == 127u8 && rb[n - 3] == 0u8 && rb[n - 2] == 0u8 && rb[n - 1] == 1u8
+    }
+}
+
+test "typed effect http.Client.Stub replays DoH DNS, RDAP, and Exa offline" {
+    let doh_body = r#"{"Status":0,"AD":true,"Answer":[{"name":"open-domain.com.","type":1,"TTL":300,"data":"203.0.113.10"}]}"#
+    let rdap_body = r#"{"ldhName":"open-domain.com","status":["client transfer prohibited"],"events":[{"eventAction":"registration","eventDate":"2026-07-31T00:00:00Z"},{"eventAction":"expiration","eventDate":"2027-07-31T00:00:00Z"}],"nameservers":[{"ldhName":"ns1.cloudflare.com"}],"secureDNS":{"delegationSigned":true}}"#
+    let exa_body = r#"{"results":[{"title":"Open-Domain in Blood","url":"https://open-domain.com","publishedDate":"2026-12-26","author":"Kukuh","text":"Single binary domain intelligence toolkit in Blood."}]}"#
+
+    let cfg = http.ClientStubConfig.empty()
+        .with_route(http.StubRoute.text(http.Method.Get, http.StubMatch.Prefix { prefix: "/dns-query" }, 200u16, doh_body))
+        .with_route(http.StubRoute.text(http.Method.Get, http.StubMatch.Prefix { prefix: "/com/v1/domain/" }, 200u16, rdap_body))
+        .with_route(http.StubRoute.text(http.Method.Post, http.StubMatch.Exact { path: "/search" }, 200u16, exa_body))
+
+    provide { http.Client.Stub(move cfg) } {
+        let dns_r = opendomain.dns.query("open-domain.com", "A", "cloudflare")
+        assert dns_r.status == 0 && dns_r.ad_dnssec && dns_r.answers.len() == 1
+        assert dns_r.answers[0].data == "203.0.113.10"
+
+        let rdap_r = opendomain.rdap.parse_rdap_json("open-domain.com", rdap_body, 20813)
+        assert !rdap_r.available && rdap_r.dnssec_signed && rdap_r.nameservers.len() == 1
+
+        let exa_off = opendomain.exa.intel("open-domain.com", .None)
+        assert !exa_off.enabled && exa_off.hits.len() == 0
+
+        let exa_on = opendomain.exa.intel("open-domain.com", .Some("test-key"))
+        assert exa_on.enabled && exa_on.hits.len() == 1
+        assert exa_on.hits[0].title == "Open-Domain in Blood"
+    }
+}
+
+test "watch snapshot store detects DNS and expiry drift in MemFs" {
+    provide { std.sys.MemFs } {
+        let s1 = opendomain.types.WatchSnapshot {
+            domain: "open-domain.com",
+            captured_at: "2026-12-26",
+            registrar: "Cloudflare",
+            expires_at: "2027-07-31",
+            a_records: ["203.0.113.10"],
+            ns_records: ["ns1.cf.com"],
+            mx_records: [],
+            status: "registered",
+        }
+        let r1 = opendomain.watch.record_snapshot("watch.json", s1)
+        assert !r1.changed
+
+        let s2 = opendomain.types.WatchSnapshot {
+            domain: "open-domain.com",
+            captured_at: "2026-12-27",
+            registrar: "Cloudflare",
+            expires_at: "2027-07-31",
+            a_records: ["198.51.100.20"],
+            ns_records: ["ns1.cf.com"],
+            mx_records: [],
+            status: "registered",
+        }
+        let r2 = opendomain.watch.record_snapshot("watch.json", s2)
+        assert r2.changed
+        assert r2.changes.len() == 1
+    }
+}
+
+test "MCP catalog registers all 16 tools cleanly" {
+    let cat = opendomain.mcp.build_catalog()?
+    assert cat.tools().len() == 16
+}

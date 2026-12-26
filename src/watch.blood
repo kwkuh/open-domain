@@ -1,0 +1,115 @@
+namespace opendomain.watch
+
+// Local file-backed historical WHOIS/DNS snapshot store and drift detector.
+// Uses Blood's `std.sys.Fs` effect so tests run 100% in memory via `MemFs`.
+
+@derive(std.Json)
+pub struct WatchStore {
+    pub snapshots: Vec<opendomain.types.WatchSnapshot>
+}
+
+pub fn load_store(path: str) -> WatchStore needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+    if !exists {
+        return WatchStore { snapshots: [] }
+    }
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return WatchStore { snapshots: [] }
+        std.Malformed { .. } => return WatchStore { snapshots: [] }
+    }
+    std.json.decode<WatchStore>(raw) catch {
+        std.json.Bad { .. } => WatchStore { snapshots: [] }
+    }
+}
+
+pub fn save_store(path: str, store: WatchStore) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let encoded = std.json.encode(store)
+    let pretty = std.json.format_pretty(encoded) catch {
+        std.json.Bad { .. } => encoded
+    }
+    std.sys.write_text(path, "$pretty\n")?
+}
+
+priv fn sorted_join(vals: Vec<str>) -> str {
+    let copy: Vec<str> = []
+    for v in vals { copy.push(v.clone()) }
+    copy.sort()
+    std.text.join(copy, ", ")
+}
+
+pub fn diff_snapshots(prev: opendomain.types.WatchSnapshot, cur: opendomain.types.WatchSnapshot) -> Vec<str> {
+    let changes: Vec<str> = []
+    if prev.status != cur.status {
+        changes.push("status: ${prev.status} -> ${cur.status}")
+    }
+    if prev.registrar != cur.registrar {
+        changes.push("registrar: ${prev.registrar} -> ${cur.registrar}")
+    }
+    if prev.expires_at != cur.expires_at {
+        changes.push("expires_at: ${prev.expires_at} -> ${cur.expires_at}")
+    }
+    let pa = sorted_join(prev.a_records)
+    let ca = sorted_join(cur.a_records)
+    if pa != ca {
+        changes.push("A: [$pa] -> [$ca]")
+    }
+    let pns = sorted_join(prev.ns_records)
+    let cns = sorted_join(cur.ns_records)
+    if pns != cns {
+        changes.push("NS: [$pns] -> [$cns]")
+    }
+    let pmx = sorted_join(prev.mx_records)
+    let cmx = sorted_join(cur.mx_records)
+    if pmx != cmx {
+        changes.push("MX: [$pmx] -> [$cmx]")
+    }
+    changes
+}
+
+pub fn record_snapshot(path: str, cur: opendomain.types.WatchSnapshot) -> opendomain.types.WatchReport needs { std.sys.Fs } {
+    let store = load_store(path)
+    let prev_opt: Option<opendomain.types.WatchSnapshot> = .None
+    let next_snaps: Vec<opendomain.types.WatchSnapshot> = []
+    for s in store.snapshots {
+        if s.domain == cur.domain {
+            prev_opt = .Some(s.clone())
+        } else {
+            next_snaps.push(s.clone())
+        }
+    }
+    next_snaps.push(cur.clone())
+    let _ = save_store(path, WatchStore { snapshots: next_snaps }) catch {
+        std.sys.IoError { .. } => ()
+    }
+    let changes: Vec<str> = if prev_opt is .Some(prev) {
+        diff_snapshots(prev, cur)
+    } else {
+        []
+    }
+    opendomain.types.WatchReport {
+        domain: cur.domain.clone(),
+        changed: changes.len() > 0,
+        changes: changes,
+        previous: prev_opt,
+        current: cur.clone(),
+    }
+}
+
+pub fn watch_domain(domain_in: str, store_path: str, captured_at: str, now_days: i64) -> opendomain.types.WatchReport needs { http.Client, std.sys.Net, std.sys.Fs } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let rdap = opendomain.rdap.lookup(domain, now_days)
+    let a = opendomain.dns.query_values(domain, "A", "cloudflare")
+    let ns = opendomain.dns.query_values(domain, "NS", "cloudflare")
+    let mx = opendomain.dns.query_values(domain, "MX", "cloudflare")
+    let snap = opendomain.types.WatchSnapshot {
+        domain: domain,
+        captured_at: captured_at.clone(),
+        registrar: rdap.registrar,
+        expires_at: rdap.expires_at,
+        a_records: a,
+        ns_records: ns,
+        mx_records: mx,
+        status: rdap.status_label,
+    }
+    record_snapshot(store_path, snap)
+}

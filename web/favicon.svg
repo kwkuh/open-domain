@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#1a1a1a"/>
-  <path d="M8 11l5 5-5 5" fill="none" stroke="#f2f2f0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="16" y="19.4" width="9" height="2.6" rx="1.3" fill="#f2f2f0"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="12" fill="#e5162c"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="9.5" stroke="#080709" stroke-width="3"/>
+  <path d="M32 10C32 10 15 30.5 15 41.5C15 50.9 22.6 58 32 58C41.4 58 49 50.9 49 41.5C49 30.5 32 10 32 10Z" fill="#080709"/>
+  <ellipse cx="32" cy="40" rx="6.5" ry="12" stroke="#e5162c" stroke-width="2.4"/>
+  <line x1="20" y1="40" x2="44" y2="40" stroke="#e5162c" stroke-width="2.4"/>
 </svg>

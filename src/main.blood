@@ -1,0 +1,630 @@
+namespace opendomain
+
+// Open-Domain (opendomain) CLI entry point.
+// Single-binary, zero-API-key domain, RDAP, WHOIS, DNS, Mail, Web, Recon,
+// Dev-DNS, and native MCP toolkit in Blood, with optional Exa Layer 2 intel.
+
+pub const VERSION: str = "0.1.0"
+// 2026-12-26 epoch day baseline when wall clock is omitted; updated via Clock at runtime.
+pub const FALLBACK_EPOCH_DAYS: i64 = 20813
+
+priv fn out_line(s: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out("$s\n") catch { std.sys.IoError { .. } => () }
+}
+
+priv fn out_json<T: std.Json>(val: T) needs { std.sys.Stdio } {
+    let raw = std.json.encode(val)
+    let pretty = std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
+    out_line(pretty)
+}
+
+priv fn has_flag(args: Vec<str>, flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
+priv fn flag_value(args: Vec<str>, flag: str, default: str) -> str {
+    let n = args.len()
+    for i in 0..n {
+        if args[i] == flag && i + 1 < n {
+            return args[i + 1].clone()
+        }
+        let prefix = "$flag="
+        if args[i].starts_with(prefix) {
+            return args[i][prefix.len()..args[i].len()].clone()
+        }
+    }
+    default.clone()
+}
+
+priv fn positional_args(args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 1
+    let n = args.len()
+    while i < n {
+        let a = args[i]
+        if a == "--resolver" || a == "-r" || a == "--type" || a == "-t" || a == "--tlds" || a == "--store" || a == "--port" || a == "--bind" || a == "--suffix" || a == "--ttl" || a == "--limit" || a == "--before" || a == "--selector" || a == "--policy" || a == "--rua" || a == "--include" {
+            i += 2
+            continue
+        }
+        if a.starts_with("-") {
+            i += 1
+            continue
+        }
+        out.push(a.clone())
+        i += 1
+    }
+    out
+}
+
+priv fn print_usage() needs { std.sys.Stdio } {
+    out_line("OPEN-DOMAIN v$VERSION  |  Single-binary Domain, DNS, RDAP, Mail & Recon toolkit in Blood")
+    out_line("100% open-source core (zero API key) + optional Exa Layer 2 web intelligence (EXA_API_KEY)")
+    out_line("")
+    out_line("USAGE:")
+    out_line("  opendomain <command> [args...] [--json]")
+    out_line("")
+    out_line("LOOKUP & REGISTRATION:")
+    out_line("  rdap|whois <domain>              RDAP + WHOIS lookup (registrar, dates, EPP, NS, DNSSEC)")
+    out_line("  check <d1> [d2 ...]              Bulk availability checker (RDAP-first + WHOIS/DNS)")
+    out_line("  dotdb <keyword> [--tlds a,b]     Cross-TLD taken/available matrix (DotDB replacement)")
+    out_line("  tld <tld>                        TLD registry, RDAP/WHOIS host, and drop lifecycle")
+    out_line("")
+    out_line("DNS & NETWORKING:")
+    out_line("  dns <domain> [TYPE] [--resolver] Query A/AAAA/MX/NS/TXT/CNAME/SOA/CAA/DS/DNSKEY over DoH")
+    out_line("  prop <domain> [TYPE]             Global DNS propagation across 5 public resolvers")
+    out_line("  diff <domain> [resA] [resB]      Compare all DNS records between two resolvers")
+    out_line("  ptr|ip|asn <ip-or-domain>        Reverse PTR, IPv4, ASN, Org, Country & CIDR range")
+    out_line("  zone <file.zone>                 Validate BIND zone file syntax & RFC 1034 rules")
+    out_line("")
+    out_line("EMAIL & DELIVERABILITY:")
+    out_line("  mail <domain> [--selector s]     Full MX, SPF (10-lookup), DMARC, DKIM, MTA-STS, BIMI, RBL")
+    out_line("  spf <domain|record>              Audit SPF or --generate --include _spf.google.com")
+    out_line("  dmarc <domain|record>            Audit DMARC or --generate --policy reject --rua dmarc@...")
+    out_line("  rbl <domain-or-ip>               Check Spamhaus, Barracuda, SpamCop, SORBS, SURBL, URIBL")
+    out_line("")
+    out_line("WEB, SECURITY & RECON:")
+    out_line("  web <domain>                     Redirects, TTFB, security headers, parked/live, tech, llms.txt")
+    out_line("  audit <domain>                   Full 360-degree A+..F domain scorecard (RDAP+DNS+Mail+Web)")
+    out_line("  subs <domain> [--limit 100]      Passive subdomain discovery via Certificate Transparency (crt.sh)")
+    out_line("  archive <domain>                 Wayback Machine CDX snapshot history & spam risk check")
+    out_line("  twist <domain> [--limit 50]      Typosquatting, homoglyph & lookalike generator (dnstwist)")
+    out_line("")
+    out_line("UTILITIES, BRANDING & DEVOPS:")
+    out_line("  psl <domain>                     Public Suffix List (eTLD+1) split & validation")
+    out_line("  punycode|idn <domain>            RFC 3492 Unicode <-> ASCII (xn--) converter")
+    out_line("  cidr <ip/prefix>                 IPv4 CIDR & subnet calculator")
+    out_line("  hack <word>                      Generate domain hacks across 80+ TLDs")
+    out_line("  brand <idea> [--check]           Generate brandable domain candidates (+ live availability)")
+    out_line("  extract <text> [--apex]          Extract & deduplicate domains from raw text")
+    out_line("  watch <domain> [--store path]    Save snapshot & diff registrar/expiry/DNS changes locally")
+    out_line("  dev-dns [--port 5353] [--suffix] Stateless wildcard-IP UDP DNS server (sslip.io/a-i.st)")
+    out_line("")
+    out_line("AGENT & OPTIONAL EXA LAYER 2 (set EXA_API_KEY):")
+    out_line("  mcp                              Start native stdio MCP server (16 structured tools)")
+    out_line("  intel <domain>                   Exa web & company intelligence for a domain")
+    out_line("  history <domain> [--before DATE] Exa historical web snapshot search")
+    out_line("  buyers <domain>                  Exa company discovery for potential end-user buyers")
+}
+
+priv fn format_rdap_human(r: opendomain.types.RdapResult) needs { std.sys.Stdio } {
+    out_line("DOMAIN      ${r.domain}")
+    out_line("STATUS      ${r.status_label} (available: ${r.available}, source: ${r.source})")
+    if r.registrar.len() > 0 { out_line("REGISTRAR   ${r.registrar}") }
+    if r.created_at.len() > 0 { out_line("CREATED     ${r.created_at} (age: ${r.age_days}d)") }
+    if r.updated_at.len() > 0 { out_line("UPDATED     ${r.updated_at}") }
+    if r.expires_at.len() > 0 { out_line("EXPIRES     ${r.expires_at} (remaining: ${r.days_until_expiry}d)") }
+    out_line("DNSSEC      ${if r.dnssec_signed { "signed" } else { "unsigned" }}")
+    if r.nameservers.len() > 0 {
+        out_line("NAMESERVERS ${std.text.join(r.nameservers, ", ")}")
+    }
+    if r.epp_statuses.len() > 0 {
+        out_line("EPP         ${std.text.join(r.epp_statuses, ", ")}")
+    }
+    if r.error.len() > 0 { out_line("ERROR       ${r.error}") }
+}
+
+priv fn format_dns_human(r: opendomain.types.DnsQueryResult) needs { std.sys.Stdio } {
+    out_line("QUERY       ${r.domain} ${r.rtype} @ ${r.resolver} (${r.status_name}, ${r.latency_ms}ms, DNSSEC AD=${r.ad_dnssec})")
+    if r.error.len() > 0 {
+        out_line("ERROR       ${r.error}")
+        return
+    }
+    if r.answers.len() == 0 {
+        out_line("ANSWERS     (none)")
+        return
+    }
+    for a in r.answers {
+        out_line("  ${a.rtype}  TTL=${a.ttl}  ${a.name}  ->  ${a.data}")
+    }
+}
+
+priv fn format_mail_human(m: opendomain.types.MailAuditResult) needs { std.sys.Stdio } {
+    out_line("MAIL AUDIT  ${m.domain}  |  GRADE ${m.grade} (${m.score}/100)")
+    out_line("MX          ${if m.has_mx { std.text.join(m.mx_records, ", ") } else { "(none)" }}")
+    out_line("DISPOSABLE  ${m.is_disposable}")
+    out_line("SPF         present=${m.spf.present} valid=${m.spf.valid} lookups=${m.spf.lookup_count}/10 policy=${m.spf.all_qualifier}")
+    if m.spf.raw.len() > 0 { out_line("            ${m.spf.raw}") }
+    out_line("DMARC       present=${m.dmarc.present} valid=${m.dmarc.valid} policy=${m.dmarc.policy} pct=${m.dmarc.pct}%")
+    if m.dmarc.raw.len() > 0 { out_line("            ${m.dmarc.raw}") }
+    if m.dkim_hits.len() > 0 {
+        let sels: Vec<str> = []
+        for h in m.dkim_hits { sels.push("${h.selector}(${h.key_type})") }
+        out_line("DKIM        found: ${std.text.join(sels, ", ")}")
+    } else {
+        out_line("DKIM        no common selector found")
+    }
+    out_line("EXTRAS      MTA-STS=${m.mta_sts_present}  TLS-RPT=${m.tls_rpt_present}  BIMI=${m.bimi_present}")
+    let listed: Vec<str> = []
+    for rh in m.rbl_hits {
+        if rh.listed { listed.push("${rh.list_name}(${rh.return_code})") }
+    }
+    out_line("RBL         ${if listed.len() == 0 { "clean (0 listed)" } else { std.text.join(listed, ", ") }}")
+}
+
+priv fn format_web_human(w: opendomain.types.WebInspectResult) needs { std.sys.Stdio } {
+    out_line("WEB         ${w.domain}  |  STATE=${w.site_state}  HTTP=${w.final_status}  TTFB=${w.ttfb_ms}ms")
+    out_line("FINAL URL   ${w.final_url}")
+    if w.title.len() > 0 { out_line("TITLE       ${w.title}") }
+    if w.server_header.len() > 0 { out_line("SERVER      ${w.server_header}") }
+    if w.tech_signals.len() > 0 { out_line("STACK       ${std.text.join(w.tech_signals, ", ")}") }
+    out_line("HEADERS     ${w.headers_score}/100 security headers")
+    for sh in w.security_headers {
+        let mark = if sh.present { "PASS" } else { "MISS" }
+        out_line("  [$mark] ${sh.name}${if sh.present { ": ${sh.value}" } else { "" }}")
+    }
+    out_line("FILES       robots.txt=${w.has_robots_txt}  sitemap.xml=${w.has_sitemap_xml}  llms.txt=${w.has_llms_txt}  security.txt=${w.has_security_txt}")
+    if w.error.len() > 0 { out_line("ERROR       ${w.error}") }
+}
+
+priv fn format_exa_human(e: opendomain.types.ExaIntelResult) needs { std.sys.Stdio } {
+    out_line("EXA INTEL   ${e.domain} (${e.mode})  |  enabled=${e.enabled}")
+    if e.summary.len() > 0 { out_line("SUMMARY     ${e.summary}") }
+    if e.error.len() > 0 { out_line("ERROR       ${e.error}") }
+    for h in e.hits {
+        out_line("  * ${h.title}")
+        out_line("    ${h.url}${if h.published_date.len() > 0 { " (${h.published_date})" } else { "" }}")
+        if h.snippet.len() > 0 { out_line("    ${h.snippet}") }
+    }
+}
+
+pub fn run_cli(args: Vec<str>, now_days: i64) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Net, http.Client } {
+    if args.len() == 0 {
+        print_usage()
+        return 0
+    }
+    let cmd = opendomain.core.to_lower_ascii(args[0])
+    if cmd == "-h" || cmd == "--help" || cmd == "help" {
+        print_usage()
+        return 0
+    }
+    if cmd == "-v" || cmd == "--version" || cmd == "version" {
+        out_line("opendomain $VERSION")
+        return 0
+    }
+    let as_json = has_flag(args, "--json")
+    let pos = positional_args(args)
+
+    match cmd {
+        "mcp" => opendomain.mcp.serve_stdio(now_days)
+        "rdap" | "whois" => {
+            if pos.len() == 0 { out_line("Usage: opendomain rdap <domain> [--json]"); return 2 }
+            let r = opendomain.rdap.lookup(pos[0], now_days)
+            if as_json { out_json(r) } else { format_rdap_human(r) }
+            0
+        }
+        "check" => {
+            if pos.len() == 0 { out_line("Usage: opendomain check <d1> [d2 ...] [--json]"); return 2 }
+            let res = opendomain.rdap.check_bulk(pos, now_days)
+            if as_json {
+                out_json(res)
+            } else {
+                out_line("BULK CHECK  total=${res.total}  available=${res.available_count}  registered=${res.registered_count}  unknown=${res.unknown_count}")
+                for it in res.items {
+                    let tag = if it.available { "AVAIL" } else if it.status == "unknown" || it.status == "invalid" { "UNK  " } else { "TAKEN" }
+                    out_line("  [$tag] ${it.domain}  (${it.status}, ${it.source}${if it.expires_at.len() > 0 { ", exp ${it.expires_at}" } else { "" }})")
+                }
+            }
+            0
+        }
+        "dotdb" => {
+            if pos.len() == 0 { out_line("Usage: opendomain dotdb <keyword> [--tlds com,ai,io,dev] [--json]"); return 2 }
+            let tlds_raw = flag_value(args, "--tlds", "")
+            let tlds: Vec<str> = if tlds_raw.len() > 0 { tlds_raw.split(",") } else { [] }
+            let res = opendomain.rdap.dotdb_matrix(pos[0], tlds, now_days)
+            if as_json {
+                out_json(res)
+            } else {
+                out_line("DOTDB       keyword=${res.keyword}  taken=${res.taken_count}/${res.checked_tlds}  available=${res.available_count}")
+                out_line("TAKEN       ${std.text.join(res.taken, ", ")}")
+                out_line("AVAILABLE   ${std.text.join(res.available, ", ")}")
+            }
+            0
+        }
+        "tld" => {
+            if pos.len() == 0 { out_line("Usage: opendomain tld <tld> [--json]"); return 2 }
+            let info = opendomain.core.tld_info(pos[0])
+            if as_json {
+                out_json(info)
+            } else {
+                out_line("TLD         .${info.tld} (${info.kind})")
+                out_line("REGISTRY    ${info.registry}")
+                out_line("RDAP        ${if info.rdap_url.len() > 0 { info.rdap_url } else { "(none, WHOIS-only)" }}")
+                out_line("WHOIS       ${info.whois_server}")
+                out_line("FEATURES    IDN=${info.supports_idn}  DNSSEC=${info.supports_dnssec}")
+                out_line("LIFECYCLE   redemption=${info.redemption_days}d  pendingDelete=${info.pending_delete_days}d")
+                out_line("NOTES       ${info.notes}")
+            }
+            0
+        }
+        "dns" => {
+            if pos.len() == 0 { out_line("Usage: opendomain dns <domain> [TYPE] [--resolver cloudflare|google|adguard] [--json]"); return 2 }
+            let rt = if pos.len() >= 2 { pos[1].clone() } else { flag_value(args, "--type", "A") }
+            let res_name = flag_value(args, "--resolver", flag_value(args, "-r", "cloudflare"))
+            let r = opendomain.dns.query(pos[0], rt, res_name)
+            if as_json { out_json(r) } else { format_dns_human(r) }
+            0
+        }
+        "prop" | "propagation" => {
+            if pos.len() == 0 { out_line("Usage: opendomain prop <domain> [TYPE] [--json]"); return 2 }
+            let rt = if pos.len() >= 2 { pos[1].clone() } else { "A" }
+            let p = opendomain.dns.propagation(pos[0], rt)
+            if as_json {
+                out_json(p)
+            } else {
+                out_line("PROPAGATION ${p.domain} ${p.rtype}  |  consistent=${p.consistent} (${p.resolvers_checked} resolvers)")
+                for e in p.results {
+                    let vals = if e.values.len() > 0 { std.text.join(e.values, ", ") } else { "(none)" }
+                    out_line("  ${e.resolver} [${e.status}, ${e.latency_ms}ms] -> $vals")
+                }
+            }
+            0
+        }
+        "diff" => {
+            if pos.len() == 0 { out_line("Usage: opendomain diff <domain> [leftResolver] [rightResolver] [--json]"); return 2 }
+            let l = if pos.len() >= 2 { pos[1].clone() } else { "cloudflare" }
+            let r = if pos.len() >= 3 { pos[2].clone() } else { "google" }
+            let d = opendomain.dns.diff_resolvers(pos[0], l, r)
+            if as_json {
+                out_json(d)
+            } else {
+                out_line("DNS DIFF    ${d.domain}  (${d.left_resolver} vs ${d.right_resolver})  identical=${d.identical}")
+                for row in d.diffs {
+                    out_line("  [${row.status}] ${row.rtype}: ${std.text.join(row.left_values, ",")} | ${std.text.join(row.right_values, ",")}")
+                }
+            }
+            0
+        }
+        "ptr" | "ip" | "asn" => {
+            if pos.len() == 0 { out_line("Usage: opendomain ip <ip-or-domain> [--json]"); return 2 }
+            let info = opendomain.web.lookup_ip_asn(pos[0])
+            if as_json {
+                out_json(info)
+            } else {
+                out_line("TARGET      ${info.target}")
+                out_line("IP          ${info.ip}")
+                out_line("PTR         ${if info.ptr.len() > 0 { info.ptr } else { "(none)" }}")
+                out_line("ASN/HANDLE  ${info.asn}")
+                out_line("ORG         ${info.org}")
+                out_line("COUNTRY     ${info.country}")
+                out_line("RANGE       ${info.cidr}")
+                if info.error.len() > 0 { out_line("ERROR       ${info.error}") }
+            }
+            0
+        }
+        "mail" => {
+            if pos.len() == 0 { out_line("Usage: opendomain mail <domain> [--selector custom] [--json]"); return 2 }
+            let extra_sel = flag_value(args, "--selector", "")
+            let extras: Vec<str> = if extra_sel.len() > 0 { extra_sel.split(",") } else { [] }
+            let m = opendomain.mail.audit_mail(pos[0], extras)
+            if as_json { out_json(m) } else { format_mail_human(m) }
+            0
+        }
+        "spf" => {
+            if has_flag(args, "--generate") {
+                let inc_raw = flag_value(args, "--include", "_spf.google.com")
+                let pol = flag_value(args, "--policy", "~all")
+                let rec = opendomain.core.generate_spf_record(inc_raw.split(","), [], pol)
+                out_line(rec)
+                return 0
+            }
+            if pos.len() == 0 { out_line("Usage: opendomain spf <domain|v=spf1...> [--generate] [--json]"); return 2 }
+            let target = pos[0]
+            let audit = if opendomain.core.to_lower_ascii(target).starts_with("v=spf1") {
+                opendomain.core.parse_spf_record(target)
+            } else {
+                let txts = opendomain.dns.query_txt_clean(target, "cloudflare")
+                let found = ""
+                for t in txts {
+                    if opendomain.core.to_lower_ascii(t).starts_with("v=spf1") { found = t.clone(); break }
+                }
+                opendomain.core.parse_spf_record(found)
+            }
+            if as_json {
+                out_json(audit)
+            } else {
+                out_line("SPF         present=${audit.present}  valid=${audit.valid}  lookups=${audit.lookup_count}/10  policy=${audit.all_qualifier}")
+                if audit.raw.len() > 0 { out_line("RECORD      ${audit.raw}") }
+                for w in audit.warnings { out_line("  WARN: $w") }
+            }
+            0
+        }
+        "dmarc" => {
+            if has_flag(args, "--generate") {
+                let pol = flag_value(args, "--policy", "reject")
+                let rua = flag_value(args, "--rua", "")
+                out_line(opendomain.core.generate_dmarc_record(pol, rua, "", 100))
+                return 0
+            }
+            if pos.len() == 0 { out_line("Usage: opendomain dmarc <domain|v=DMARC1...> [--generate] [--json]"); return 2 }
+            let target = pos[0]
+            let audit = if opendomain.core.to_lower_ascii(target).starts_with("v=dmarc1") {
+                opendomain.core.parse_dmarc_record(target)
+            } else {
+                let txts = opendomain.dns.query_txt_clean("_dmarc.${opendomain.core.domain_to_ascii(target)}", "cloudflare")
+                let found = ""
+                for t in txts {
+                    if opendomain.core.to_lower_ascii(t).starts_with("v=dmarc1") { found = t.clone(); break }
+                }
+                opendomain.core.parse_dmarc_record(found)
+            }
+            if as_json {
+                out_json(audit)
+            } else {
+                out_line("DMARC       present=${audit.present}  valid=${audit.valid}  policy=${audit.policy}  pct=${audit.pct}%")
+                if audit.raw.len() > 0 { out_line("RECORD      ${audit.raw}") }
+                for w in audit.warnings { out_line("  WARN: $w") }
+            }
+            0
+        }
+        "rbl" => {
+            if pos.len() == 0 { out_line("Usage: opendomain rbl <domain-or-ip> [--json]"); return 2 }
+            let is_ip = try { let _ = std.sys.Ipv4Addr.parse(pos[0])?; true } catch { std.Malformed { .. } => false }
+            let hits = if is_ip { opendomain.mail.check_rbl_ip(pos[0]) } else { opendomain.mail.check_rbl_domain(pos[0]) }
+            if as_json {
+                out_json(hits)
+            } else {
+                out_line("RBL CHECK   ${pos[0]}")
+                for h in hits {
+                    let st = if h.listed { "LISTED (${h.return_code})" } else { "clean" }
+                    out_line("  ${h.list_name} (${h.zone}) -> $st")
+                }
+            }
+            0
+        }
+        "web" => {
+            if pos.len() == 0 { out_line("Usage: opendomain web <domain> [--json]"); return 2 }
+            let w = opendomain.web.inspect_web(pos[0], true)
+            if as_json { out_json(w) } else { format_web_human(w) }
+            0
+        }
+        "audit" => {
+            if pos.len() == 0 { out_line("Usage: opendomain audit <domain> [--json]"); return 2 }
+            let a = opendomain.web.full_audit(pos[0], now_days)
+            if as_json {
+                out_json(a)
+            } else {
+                out_line("================================================================")
+                out_line("OPEN-DOMAIN 360 AUDIT: ${a.domain}   GRADE ${a.grade} (${a.score}/100)")
+                out_line("================================================================")
+                format_rdap_human(a.rdap)
+                out_line("A           ${if a.a_records.len() > 0 { std.text.join(a.a_records, ", ") } else { "(none)" }}")
+                out_line("AAAA        ${if a.aaaa_records.len() > 0 { std.text.join(a.aaaa_records, ", ") } else { "(none)" }}")
+                out_line("DNSSEC OK   ${a.dnssec_valid}")
+                out_line("----------------------------------------------------------------")
+                format_mail_human(a.mail)
+                out_line("----------------------------------------------------------------")
+                format_web_human(a.web)
+                if a.summary_notes.len() > 0 {
+                    out_line("----------------------------------------------------------------")
+                    out_line("NOTES:")
+                    for n in a.summary_notes { out_line("  - $n") }
+                }
+            }
+            0
+        }
+        "subs" | "subdomains" => {
+            if pos.len() == 0 { out_line("Usage: opendomain subs <domain> [--limit 100] [--json]"); return 2 }
+            let lim = std.num.parse_u64(flag_value(args, "--limit", "100")) catch { _ => 100 }
+            let s = opendomain.web.find_subdomains(pos[0], lim)
+            if as_json {
+                out_json(s)
+            } else {
+                out_line("SUBDOMAINS  ${s.domain} (${s.count} via ${s.source})")
+                if s.error.len() > 0 { out_line("ERROR       ${s.error}") }
+                for sub in s.subdomains { out_line("  $sub") }
+            }
+            0
+        }
+        "archive" | "wayback" => {
+            if pos.len() == 0 { out_line("Usage: opendomain archive <domain> [--json]"); return 2 }
+            let wb = opendomain.web.check_wayback(pos[0])
+            if as_json {
+                out_json(wb)
+            } else {
+                out_line("WAYBACK     ${wb.domain}  |  snapshots=${wb.total_snapshots}  risk=${wb.risk_level}")
+                if wb.first_seen.len() > 0 { out_line("SPAN        ${wb.first_seen} .. ${wb.last_seen}") }
+                for sig in wb.spam_signals { out_line("  SPAM: $sig") }
+                if wb.error.len() > 0 { out_line("ERROR       ${wb.error}") }
+            }
+            0
+        }
+        "twist" | "typo" => {
+            if pos.len() == 0 { out_line("Usage: opendomain twist <domain> [--limit 50] [--json]"); return 2 }
+            let lim = std.num.parse_u64(flag_value(args, "--limit", "50")) catch { _ => 50 }
+            let perms = opendomain.core.generate_permutations(pos[0], lim)
+            if as_json {
+                out_json(perms)
+            } else {
+                out_line("PERMUTATIONS ${pos[0]} (${perms.len()} variants)")
+                for p in perms { out_line("  [${p.fuzzer}]  ${p.domain}") }
+            }
+            0
+        }
+        "psl" => {
+            if pos.len() == 0 { out_line("Usage: opendomain psl <domain> [--json]"); return 2 }
+            let p = opendomain.core.split_psl(pos[0])
+            if as_json {
+                out_json(p)
+            } else {
+                out_line("INPUT       ${p.input}")
+                out_line("VALID       ${p.valid}")
+                out_line("SUBDOMAIN   ${if p.subdomain.len() > 0 { p.subdomain } else { "(none)" }}")
+                out_line("SLD         ${p.sld}")
+                out_line("TLD         ${p.tld}")
+                out_line("APEX        ${p.apex}")
+                out_line("ASCII       ${p.ascii} (idn=${p.is_idn})")
+            }
+            0
+        }
+        "punycode" | "idn" => {
+            if pos.len() == 0 { out_line("Usage: opendomain punycode <domain> [--json]"); return 2 }
+            let p = opendomain.core.punycode_convert(pos[0])
+            if as_json {
+                out_json(p)
+            } else {
+                out_line("INPUT       ${p.input}")
+                out_line("ASCII       ${p.ascii}")
+                out_line("UNICODE     ${p.unicode}")
+                out_line("IS IDN      ${p.is_idn}")
+            }
+            0
+        }
+        "cidr" | "subnet" => {
+            if pos.len() == 0 { out_line("Usage: opendomain cidr <ip/prefix> [--json]"); return 2 }
+            let c = opendomain.core.parse_cidr(pos[0]) catch {
+                std.Malformed { .. } => { out_line("Invalid IPv4 CIDR: ${pos[0]}"); return 1 }
+            }
+            if as_json {
+                out_json(c)
+            } else {
+                out_line("CIDR        ${c.ip}/${c.prefix} (${c.ip_class}, ${c.scope})")
+                out_line("NETWORK     ${c.network}")
+                out_line("BROADCAST   ${c.broadcast}")
+                out_line("NETMASK     ${c.netmask} (wildcard: ${c.wildcard})")
+                out_line("HOSTS       ${c.first_host} .. ${c.last_host} (${c.usable_hosts} usable / ${c.total_addresses} total)")
+            }
+            0
+        }
+        "hack" => {
+            if pos.len() == 0 { out_line("Usage: opendomain hack <word> [--json]"); return 2 }
+            let hs = opendomain.core.generate_domain_hacks(pos[0])
+            if as_json {
+                out_json(hs)
+            } else {
+                out_line("DOMAIN HACKS for '${pos[0]}' (${hs.len()} matches)")
+                for h in hs { out_line("  ${h.domain}  (.${h.tld})") }
+            }
+            0
+        }
+        "brand" => {
+            if pos.len() == 0 { out_line("Usage: opendomain brand <idea> [--tlds com,ai,io] [--check] [--json]"); return 2 }
+            let seed = std.text.join(pos, " ")
+            let tlds_raw = flag_value(args, "--tlds", "")
+            let tlds: Vec<str> = if tlds_raw.len() > 0 { tlds_raw.split(",") } else { [] }
+            let cands = opendomain.core.generate_brand_candidates(seed, tlds)
+            if has_flag(args, "--check") {
+                let lim: u64 = if cands.len() > 16 { 16 } else { cands.len() }
+                let subset: Vec<str> = []
+                for i in 0..lim { subset.push(cands[i].clone()) }
+                let bulk = opendomain.rdap.check_bulk(subset, now_days)
+                if as_json {
+                    out_json(bulk)
+                } else {
+                    out_line("BRAND CHECK '$seed'  available=${bulk.available_count}/${bulk.total}")
+                    for it in bulk.items {
+                        let tag = if it.available { "AVAIL" } else { "TAKEN" }
+                        out_line("  [$tag] ${it.domain}")
+                    }
+                }
+            } else {
+                if as_json {
+                    out_json(cands)
+                } else {
+                    out_line("BRAND CANDIDATES for '$seed' (${cands.len()})")
+                    for c in cands { out_line("  $c") }
+                }
+            }
+            0
+        }
+        "extract" => {
+            if pos.len() == 0 { out_line("Usage: opendomain extract <text> [--apex] [--json]"); return 2 }
+            let text = std.text.join(pos, " ")
+            let found = opendomain.core.extract_domains(text, has_flag(args, "--apex"))
+            if as_json { out_json(found) } else { for d in found { out_line(d) } }
+            0
+        }
+        "zone" => {
+            if pos.len() == 0 { out_line("Usage: opendomain zone <file.zone> [--json]"); return 2 }
+            let content = std.sys.Fs.read_text(pos[0]) catch {
+                _ => { out_line("Could not read zone file: ${pos[0]}"); return 1 }
+            }
+            let z = opendomain.core.validate_zone(content)
+            if as_json {
+                out_json(z)
+            } else {
+                out_line("ZONE CHECK  valid=${z.valid}  records=${z.record_count}  origin=${z.origin}  ttl=${z.default_ttl}")
+                for iss in z.issues { out_line("  L${iss.line} [${iss.severity}] ${iss.message}") }
+            }
+            if z.valid { 0 } else { 1 }
+        }
+        "watch" => {
+            if pos.len() == 0 { out_line("Usage: opendomain watch <domain> [--store .opendomain-watch.json] [--json]"); return 2 }
+            let store = flag_value(args, "--store", ".opendomain-watch.json")
+            let rep = opendomain.watch.watch_domain(pos[0], store, "day-$now_days", now_days)
+            if as_json {
+                out_json(rep)
+            } else {
+                out_line("WATCH       ${rep.domain}  changed=${rep.changed}  status=${rep.current.status}")
+                if rep.changed {
+                    for c in rep.changes { out_line("  DIFF: $c") }
+                } else {
+                    out_line("  Snapshot saved to $store (no drift detected)")
+                }
+            }
+            0
+        }
+        "dev-dns" => {
+            let bind = flag_value(args, "--bind", "127.0.0.1")
+            let port_u64 = std.num.parse_u64(flag_value(args, "--port", "5353")) catch { _ => 5353 }
+            let suffix = flag_value(args, "--suffix", "a-i.st")
+            let ttl_u64 = std.num.parse_u64(flag_value(args, "--ttl", "300")) catch { _ => 300 }
+            opendomain.devdns.serve_udp(bind, port_u64.to_u16(), suffix, ttl_u64.to_u32()) catch {
+                _ => { out_line("Failed to bind UDP $bind:$port_u64"); return 1 }
+            }
+            0
+        }
+        "intel" => {
+            if pos.len() == 0 { out_line("Usage: opendomain intel <domain> [--json]"); return 2 }
+            let r = opendomain.exa.intel(pos[0], opendomain.exa.api_key())
+            if as_json { out_json(r) } else { format_exa_human(r) }
+            0
+        }
+        "history" => {
+            if pos.len() == 0 { out_line("Usage: opendomain history <domain> [--before 2025-01-01] [--json]"); return 2 }
+            let before = flag_value(args, "--before", "2025-01-01")
+            let r = opendomain.exa.history_before(pos[0], before, opendomain.exa.api_key())
+            if as_json { out_json(r) } else { format_exa_human(r) }
+            0
+        }
+        "buyers" => {
+            if pos.len() == 0 { out_line("Usage: opendomain buyers <domain> [--json]"); return 2 }
+            let r = opendomain.exa.buyers(pos[0], opendomain.exa.api_key())
+            if as_json { out_json(r) } else { format_exa_human(r) }
+            0
+        }
+        _ => {
+            out_line("Unknown command: $cmd (run `opendomain --help`)")
+            2
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { http.Client.Host } {
+        let args = std.os.args()
+        run_cli(args, FALLBACK_EPOCH_DAYS)
+    }
+}

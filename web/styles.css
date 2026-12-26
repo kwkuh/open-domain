@@ -1,0 +1,1076 @@
+/* Open-Domain | Arterial Blood Ecosystem Visual System
+   Inspired by blood-lang.org, llama.blood, blood-browser, paint2blood & blood-watch */
+
+:root {
+  --crimson: #e5162c;
+  --crimson-deep: #9e0b1d;
+  --crimson-dark: #4a0b15;
+  --crimson-hot: #ff475c;
+  --black: #080709;
+  --clot: #12090b;
+  --panel: #160c0e;
+  --panel-2: #1e0f13;
+  --bone: #f6f2eb;
+  --ink: #e8e2da;
+  --ink-2: #a89d98;
+  --ink-3: #766b67;
+  --line: #36131a;
+  --line-strong: #5c1c28;
+  --ok: #3ddc97;
+  --warn: #f5b942;
+  --display: "Anton", Impact, "Arial Narrow Bold", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --gut: clamp(16px, 4vw, 48px);
+  --max: 1220px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--black);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 15px;
+  line-height: 1.62;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  background: var(--black);
+  color: var(--ink);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: var(--crimson);
+  color: var(--bone);
+}
+
+.od-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* Tactile ink & blood print grain */
+.od-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 95;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, input, select {
+  font-family: inherit;
+}
+
+/* ============================================================
+   TOPBAR: FULL ARTERIAL CRIMSON (llama.blood energy)
+   ============================================================ */
+.od-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 70;
+  background: var(--crimson);
+  color: var(--black);
+  border-bottom: 2px solid var(--black);
+  transition: background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+
+.od-topbar.is-dark {
+  background: rgba(8, 7, 9, 0.92);
+  color: var(--bone);
+  border-bottom: 1px solid var(--line-strong);
+  backdrop-filter: blur(12px);
+}
+
+.od-topbar-inner {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 11px var(--gut);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.od-brand-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--display);
+  font-size: 1.25rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.od-drop-icon {
+  width: 16px;
+  height: 20px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.od-nav {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.od-nav a {
+  position: relative;
+  padding: 4px 0;
+}
+
+.od-nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.18s var(--ease);
+}
+
+.od-nav a:hover::after {
+  transform: scaleX(1);
+}
+
+.od-nav-pill {
+  background: var(--black);
+  color: var(--bone) !important;
+  padding: 6px 13px !important;
+  border: 1.5px solid var(--black);
+  border-radius: 99px;
+  font-weight: 700;
+  transition: transform 0.14s var(--ease);
+}
+
+.od-nav-pill::after {
+  display: none;
+}
+
+.od-topbar.is-dark .od-nav-pill {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--black) !important;
+}
+
+.od-nav-pill:hover {
+  transform: translateY(-1px);
+}
+
+/* ============================================================
+   HERO: SCREAMING ARTERIAL BLOOD + LIVE DRIPPING CANVAS + VEINS
+   ============================================================ */
+.od-hero {
+  position: relative;
+  background:
+    radial-gradient(ellipse 900px 520px at 82% 18%, rgba(255, 92, 114, 0.42), transparent 65%),
+    radial-gradient(ellipse 700px 540px at 14% 88%, rgba(74, 6, 16, 0.55), transparent 65%),
+    var(--crimson);
+  color: var(--black);
+  overflow: hidden;
+}
+
+.od-hero-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.od-hero-inner {
+  position: relative;
+  z-index: 2;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: clamp(42px, 6.5vw, 76px) var(--gut) clamp(54px, 7vw, 84px);
+}
+
+.od-kicker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(8, 7, 9, 0.85);
+  margin-bottom: 14px;
+}
+
+.od-kicker-stamp {
+  background: var(--black);
+  color: var(--bone);
+  padding: 4px 11px;
+  filter: url(#od-stamp-ink);
+  letter-spacing: 0.1em;
+}
+
+/* Monumental Arterial Wordmark + Live Blood-Drip Overlay */
+.od-wordmark-stage {
+  position: relative;
+  margin: 0 0 18px;
+}
+
+.od-wordmark {
+  font-family: var(--display);
+  font-size: clamp(58px, 12.2vw, 164px);
+  line-height: 0.88;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--black);
+  margin: 0;
+  font-weight: 400;
+  text-shadow: 0 12px 0 rgba(8, 7, 9, 0.14);
+  position: relative;
+  z-index: 2;
+}
+
+.od-wordmark .od-hyphen {
+  color: var(--bone);
+  text-shadow: 4px 4px 0 var(--black);
+}
+
+.od-drip-canvas {
+  display: block;
+  width: 100%;
+  height: 76px;
+  margin-top: -14px;
+  pointer-events: none;
+  position: relative;
+  z-index: 3;
+}
+
+.od-hero-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(20px, 3.5vw, 48px);
+  align-items: end;
+  margin-bottom: 34px;
+}
+
+.od-lead {
+  font-size: clamp(15px, 1.35vw, 18px);
+  line-height: 1.62;
+  font-weight: 500;
+  color: #140507;
+  margin: 0;
+  max-width: 58ch;
+}
+
+.od-lead strong {
+  color: var(--black);
+  font-weight: 700;
+}
+
+.od-stamp-dark {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  color: var(--bone);
+  font-weight: 700;
+  padding: 0 7px;
+  background: transparent;
+}
+
+.od-stamp-dark::before {
+  content: "";
+  position: absolute;
+  inset: 0.06em -0.2ch;
+  background: var(--black);
+  z-index: -1;
+  border-radius: 2px;
+  filter: url(#od-stamp-ink-2);
+}
+
+.od-hero-cta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.od-install-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--black);
+  color: var(--bone);
+  border: 2px solid var(--black);
+  padding: 11px 14px;
+  font-size: 0.8rem;
+  box-shadow: 6px 6px 0 rgba(8, 7, 9, 0.34);
+  overflow-x: auto;
+}
+
+.od-install-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.od-install-left code {
+  white-space: nowrap;
+  color: var(--bone);
+}
+
+.od-install-prompt {
+  color: var(--crimson-hot);
+  font-weight: 700;
+  user-select: none;
+}
+
+.od-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.od-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 20px;
+  border: 2px solid var(--black);
+  background: transparent;
+  color: var(--black);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  border-radius: 99px;
+  transition: transform 0.14s var(--ease), background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.od-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(8, 7, 9, 0.12);
+}
+
+.od-btn-dark {
+  background: var(--black);
+  color: var(--bone);
+  box-shadow: 5px 5px 0 rgba(8, 7, 9, 0.28);
+}
+
+.od-btn-dark:hover {
+  background: #1b0b0e;
+  color: var(--bone);
+}
+
+.od-btn-crimson {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--black);
+}
+
+.od-btn-crimson:hover {
+  background: var(--crimson-hot);
+  border-color: var(--crimson-hot);
+  color: var(--black);
+}
+
+.od-copy-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--bone);
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.od-copy-btn:hover {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--black);
+}
+
+/* Hero Verified Metric Strip (brutalist bone-on-black contrast) */
+.od-hero-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--black);
+  border: 2px solid var(--black);
+  box-shadow: 8px 8px 0 rgba(8, 7, 9, 0.35);
+}
+
+.od-fact {
+  padding: 15px 18px;
+  border-right: 1px solid var(--line);
+}
+
+.od-fact:last-child {
+  border-right: 0;
+}
+
+.od-fact-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--crimson-hot);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.od-fact-val {
+  font-size: 1.02rem;
+  color: var(--bone);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visceral Liquid Blood Drip Edge Transition (Crimson -> Obsidian) */
+.od-blood-edge {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 72px;
+  background: var(--black);
+  overflow: hidden;
+  line-height: 0;
+}
+
+.od-blood-edge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Animated Branching Vein Divider (llama.blood arterial stream) */
+.od-vein-band {
+  position: relative;
+  width: 100%;
+  height: 92px;
+  background: var(--black);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.od-vein-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ============================================================
+   DARK CLOT EDITORIAL BANDS (blood-lang.org 2-col rail)
+   ============================================================ */
+.od-band {
+  position: relative;
+  background:
+    radial-gradient(ellipse 680px 460px at 8% 12%, rgba(158, 11, 29, 0.14), transparent 65%),
+    var(--black);
+  border-bottom: 1px solid var(--line);
+}
+
+.od-band-alt {
+  background:
+    radial-gradient(ellipse 760px 480px at 90% 24%, rgba(229, 22, 44, 0.11), transparent 65%),
+    #0b0709;
+}
+
+.od-band-inner {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: clamp(54px, 7vw, 96px) var(--gut);
+  display: grid;
+  grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
+  gap: clamp(26px, 4vw, 58px);
+  align-items: start;
+}
+
+.od-rail {
+  position: sticky;
+  top: 76px;
+}
+
+.od-rail-kicker {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--black);
+  background: var(--crimson);
+  padding: 2px 9px;
+  margin-bottom: 12px;
+  filter: url(#od-stamp-ink);
+}
+
+.od-rail h2 {
+  font-family: var(--display);
+  font-size: clamp(32px, 3.6vw, 46px);
+  line-height: 0.98;
+  text-transform: uppercase;
+  letter-spacing: 0.015em;
+  font-weight: 400;
+  color: var(--bone);
+  margin: 0 0 14px;
+}
+
+.od-rail p {
+  font-size: 0.84rem;
+  color: var(--ink-2);
+  margin: 0;
+  line-height: 1.65;
+}
+
+.od-stamp {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  color: var(--black);
+  font-weight: 700;
+  padding: 0 5px;
+}
+
+.od-stamp::before {
+  content: "";
+  position: absolute;
+  inset: 0.08em -0.2ch;
+  background: var(--crimson);
+  z-index: -1;
+  border-radius: 2px;
+  filter: url(#od-stamp-ink-3);
+}
+
+/* Inline code tokens: sharp blood-tinted micro-pills */
+p code, li code, td code {
+  background: rgba(229, 22, 44, 0.14);
+  border: 1px solid rgba(229, 22, 44, 0.34);
+  color: var(--bone);
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 0.85em;
+}
+
+/* ============================================================
+   LIVE INTERACTIVE WORKBENCH (All 7 tabs fit on 1 row!)
+   ============================================================ */
+.od-workbench {
+  border: 1.5px solid var(--line-strong);
+  background: var(--clot);
+  box-shadow: 0 28px 64px -20px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(229, 22, 44, 0.16);
+}
+
+.od-wb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  background: #17080b;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.74rem;
+  color: var(--ink-2);
+}
+
+.od-wb-pulse {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bone);
+  font-weight: 600;
+}
+
+.od-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--crimson);
+  box-shadow: 0 0 10px var(--crimson);
+  animation: od-beat 1.7s infinite;
+}
+
+@keyframes od-beat {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  18% { transform: scale(1.45); opacity: 1; }
+  36% { transform: scale(1); opacity: 0.75; }
+  52% { transform: scale(1.28); opacity: 1; }
+}
+
+.od-wb-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: #0e0608;
+  scrollbar-width: none;
+}
+
+.od-wb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.od-tab {
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--line);
+  padding: 10px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 1 0 auto;
+  transition: color 0.12s, background 0.12s;
+}
+
+.od-tab:last-child {
+  border-right: 0;
+}
+
+.od-tab:hover {
+  color: var(--bone);
+  background: var(--panel-2);
+}
+
+.od-tab[aria-selected="true"] {
+  color: var(--black);
+  background: var(--crimson);
+  font-weight: 700;
+}
+
+.od-wb-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.od-input {
+  flex: 1 1 240px;
+  background: var(--black);
+  border: 1.5px solid var(--line-strong);
+  color: var(--bone);
+  padding: 10px 13px;
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.od-input:focus {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 3px rgba(229, 22, 44, 0.22);
+}
+
+.od-select {
+  background: var(--black);
+  border: 1.5px solid var(--line-strong);
+  color: var(--bone);
+  padding: 10px 12px;
+  font-size: 0.84rem;
+}
+
+.od-cli-echo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px;
+  background: #0c0608;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.78rem;
+  overflow-x: auto;
+}
+
+.od-cli-echo code {
+  color: var(--crimson-hot);
+  white-space: nowrap;
+}
+
+.od-wb-output-wrap {
+  position: relative;
+}
+
+.od-wb-output {
+  margin: 0;
+  padding: 18px 16px 26px;
+  min-height: 248px;
+  max-height: 430px;
+  overflow: auto;
+  font-size: 0.82rem;
+  line-height: 1.58;
+  color: var(--bone);
+  background: #080506;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-wb-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, rgba(8, 5, 6, 0.94));
+}
+
+/* ============================================================
+   BLOOD SPEED BARS (blood-lang.org bs-bar signature visual)
+   ============================================================ */
+.od-bench-list {
+  display: grid;
+  gap: 16px;
+}
+
+.od-bench-row {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 14px 16px;
+}
+
+.od-bench-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+}
+
+.od-bench-name {
+  color: var(--bone);
+  font-weight: 700;
+}
+
+.od-bench-val {
+  color: var(--crimson-hot);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-bench-track {
+  height: 12px;
+  background: #090607;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  position: relative;
+}
+
+.od-bench-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--crimson-deep), var(--crimson), var(--crimson-hot));
+  filter: url(#od-stamp-ink-4);
+  transition: width 0.8s var(--ease);
+}
+
+.od-bench-fill.is-muted {
+  background: #3a3032;
+  filter: none;
+}
+
+.od-bench-sub {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  color: var(--ink-2);
+}
+
+/* ============================================================
+   TOOLS MATRIX
+   ============================================================ */
+.od-tool-groups {
+  display: grid;
+  gap: 28px;
+}
+
+.od-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 2px solid var(--crimson);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.od-group-title {
+  font-size: 0.84rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--bone);
+  font-weight: 700;
+}
+
+.od-group-badge {
+  font-size: 0.72rem;
+  color: var(--crimson-hot);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.od-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.od-tool-cell {
+  padding: 16px 18px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.od-tool-cell:hover {
+  background: var(--panel-2);
+}
+
+.od-tool-cmd {
+  display: inline-block;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--bone);
+  margin-bottom: 5px;
+}
+
+.od-tool-cmd span {
+  color: var(--crimson-hot);
+}
+
+.od-tool-desc {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+  margin: 0;
+  line-height: 1.55;
+}
+
+.od-tool-replaces {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: #b79d9f;
+}
+
+/* ============================================================
+   REPLACES TABLE
+   ============================================================ */
+.od-table-wrap {
+  overflow-x: auto;
+  border: 1.5px solid var(--line-strong);
+  background: var(--clot);
+}
+
+.od-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-table th, .od-table td {
+  text-align: left;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.od-table th {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--crimson-hot);
+  background: #17080b;
+}
+
+.od-table tbody tr:hover {
+  background: var(--panel-2);
+}
+
+.od-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ============================================================
+   CODE CARDS & TWO-LAYER EXA SECTION
+   ============================================================ */
+.od-code-card {
+  border: 1.5px solid var(--line-strong);
+  background: #0b0608;
+  margin-bottom: 20px;
+}
+
+.od-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.76rem;
+  color: var(--ink-2);
+  background: #17090c;
+}
+
+.od-code-card pre {
+  margin: 0;
+  padding: 16px;
+  overflow-x: auto;
+  font-size: 0.8rem;
+  line-height: 1.62;
+  color: var(--bone);
+}
+
+.od-layers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.od-layer-box {
+  border: 1.5px solid var(--line-strong);
+  background: var(--panel);
+  padding: 24px;
+}
+
+.od-layer-box.od-layer-exa {
+  border-color: var(--crimson);
+  background:
+    radial-gradient(ellipse 380px 260px at 90% 10%, rgba(229, 22, 44, 0.22), transparent 65%),
+    var(--panel);
+}
+
+.od-layer-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  margin-bottom: 12px;
+  color: var(--ink-2);
+}
+
+.od-layer-exa .od-layer-tag {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--black);
+}
+
+.od-layer-box h3 {
+  margin: 0 0 12px;
+  font-size: 1.04rem;
+  color: var(--bone);
+}
+
+.od-layer-box ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.82rem;
+  color: var(--ink);
+  line-height: 1.75;
+}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+.od-footer {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 38px var(--gut) 64px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+
+.od-footer a {
+  color: var(--bone);
+  transition: color 0.14s ease;
+}
+
+.od-footer a:hover {
+  color: var(--crimson-hot);
+}
+
+.od-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width: 960px) {
+  .od-hero-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .od-band-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .od-rail {
+    position: static;
+  }
+  .od-hero-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .od-fact {
+    border-bottom: 1px solid var(--line);
+  }
+  .od-tool-grid, .od-layers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .od-nav {
+    gap: 12px;
+    font-size: 0.76rem;
+  }
+  .od-nav .od-hide-sm {
+    display: none;
+  }
+  .od-hero-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .od-hero-canvas, .od-drip-canvas, .od-vein-canvas {
+    display: none;
+  }
+  .od-pulse-dot {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

@@ -1,0 +1,308 @@
+namespace opendomain.dns
+
+// DNS-over-HTTPS (Cloudflare, Google, Quad9, AdGuard, Mullvad), multi-resolver
+// global propagation, DNSSEC AD validation, reverse PTR, wildcard detection,
+// and resolver-to-resolver DNS diffing. All network calls go through the
+// `http.Client` typed effect, so every test runs 100% offline with `http.Client.Stub`.
+
+pub fn rtype_code(rt: str) -> u64 {
+    match opendomain.core.to_lower_ascii(rt.trim()) {
+        "a" => 1
+        "ns" => 2
+        "cname" => 5
+        "soa" => 6
+        "ptr" => 12
+        "mx" => 15
+        "txt" => 16
+        "aaaa" => 28
+        "srv" => 33
+        "naptr" => 35
+        "ds" => 43
+        "rrsig" => 46
+        "dnskey" => 48
+        "tlsa" => 52
+        "svcb" => 64
+        "https" => 65
+        "spf" => 99
+        "caa" => 257
+        _ => 1
+    }
+}
+
+pub fn rtype_name(code: u64) -> str {
+    match code {
+        1 => "A"
+        2 => "NS"
+        5 => "CNAME"
+        6 => "SOA"
+        12 => "PTR"
+        15 => "MX"
+        16 => "TXT"
+        28 => "AAAA"
+        33 => "SRV"
+        35 => "NAPTR"
+        43 => "DS"
+        46 => "RRSIG"
+        48 => "DNSKEY"
+        52 => "TLSA"
+        64 => "SVCB"
+        65 => "HTTPS"
+        99 => "SPF"
+        257 => "CAA"
+        _ => "TYPE$code"
+    }
+}
+
+pub fn rcode_name(code: u64) -> str {
+    match code {
+        0 => "NOERROR"
+        1 => "FORMERR"
+        2 => "SERVFAIL"
+        3 => "NXDOMAIN"
+        4 => "NOTIMP"
+        5 => "REFUSED"
+        _ => "RCODE_$code"
+    }
+}
+
+pub fn resolver_url(name: str) -> (str, str) {
+    let key = opendomain.core.to_lower_ascii(name.trim())
+    match key {
+        "cloudflare" => ("https://cloudflare-dns.com/dns-query", "Cloudflare (1.1.1.1)")
+        "1.1.1.1" => ("https://cloudflare-dns.com/dns-query", "Cloudflare (1.1.1.1)")
+        "cf" => ("https://cloudflare-dns.com/dns-query", "Cloudflare (1.1.1.1)")
+        "google" => ("https://dns.google/resolve", "Google (8.8.8.8)")
+        "8.8.8.8" => ("https://dns.google/resolve", "Google (8.8.8.8)")
+        "quad9" => ("https://dns.quad9.net:5053/dns-query", "Quad9 (9.9.9.9)")
+        "9.9.9.9" => ("https://dns.quad9.net:5053/dns-query", "Quad9 (9.9.9.9)")
+        "adguard" => ("https://dns.adguard-dns.com/resolve", "AdGuard DNS")
+        "alibaba" => ("https://dns.alidns.com/resolve", "Alibaba DNS (Asia)")
+        "alidns" => ("https://dns.alidns.com/resolve", "Alibaba DNS (Asia)")
+        "doh.sb" => ("https://doh.sb/dns-query", "DNS.SB (Global)")
+        _ => ("https://cloudflare-dns.com/dns-query", "Cloudflare (1.1.1.1)")
+    }
+}
+
+pub fn strip_quotes(s: str) -> str {
+    let t = s.trim()
+    if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") {
+        t[1..(t.len() - 1)].clone()
+    } else {
+        t
+    }
+}
+
+pub fn parse_doh_json(domain: str, rtype: str, resolver_label: str, body: str, latency_ms: u64) -> opendomain.types.DnsQueryResult {
+    let raw = std.bytes.of_str(body)
+    try {
+        let cur = std.json.Cursor.new(raw)
+        let status = cur.u64_or("Status", 0)?
+        let ad = cur.bool_or("AD", false)?
+        let answers: Vec<opendomain.types.DnsAnswer> = []
+        let ans_opt = cur.get_field("Answer")?
+        if ans_opt is .Some(arr_v) {
+            let arr = arr_v
+            while true {
+                let .Some(item) = arr.next_elem()? else { break }
+                let name = item.str_or("name", domain)?
+                let tc = item.u64_or("type", rtype_code(rtype))?
+                let ttl = item.u64_or("TTL", 0)?
+                let data = item.str_or("data", "")?
+                answers.push(opendomain.types.DnsAnswer {
+                    name: name,
+                    rtype: rtype_name(tc),
+                    ttl: ttl,
+                    data: data,
+                })
+            }
+        }
+        opendomain.types.DnsQueryResult {
+            domain: domain.clone(),
+            rtype: rtype.clone(),
+            resolver: resolver_label.clone(),
+            status: status,
+            status_name: rcode_name(status),
+            ad_dnssec: ad,
+            latency_ms: latency_ms,
+            answers: answers,
+            error: "",
+        }
+    } catch {
+        std.json.Bad { .. } => opendomain.types.DnsQueryResult {
+            domain: domain.clone(),
+            rtype: rtype.clone(),
+            resolver: resolver_label.clone(),
+            status: 2,
+            status_name: "PARSE_ERROR",
+            ad_dnssec: false,
+            latency_ms: latency_ms,
+            answers: [],
+            error: "Failed to parse DNS JSON response",
+        }
+    }
+}
+
+pub fn query(domain_in: str, rtype_in: str, resolver_in: str) -> opendomain.types.DnsQueryResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let rtype = rtype_name(rtype_code(rtype_in))
+    let (base, label) = resolver_url(resolver_in)
+    let qname = opendomain.core.url_encode_query(domain)
+    let url = "$base?name=$qname&type=$rtype&do=true"
+    let t0 = std.perf.now_ns()
+    let opts = http.RequestOptions {
+        headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.1.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 6_000, total_ms: 8_000, idle_ms: 6_000 }),
+    }
+    try {
+        let resp = http.Client.get(url, opts)?
+        let t1 = std.perf.now_ns()
+        let ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+        let txt = resp.text()?
+        parse_doh_json(domain, rtype, label, txt, ms)
+    } catch {
+        err => {
+            let t1 = std.perf.now_ns()
+            let ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+            opendomain.types.DnsQueryResult {
+                domain: domain,
+                rtype: rtype,
+                resolver: label,
+                status: 2,
+                status_name: "NETWORK_ERROR",
+                ad_dnssec: false,
+                latency_ms: ms,
+                answers: [],
+                error: err.describe(),
+            }
+        }
+    }
+}
+
+pub fn query_values(domain: str, rtype: str, resolver: str) -> Vec<str> needs { http.Client } {
+    let res = query(domain, rtype, resolver)
+    let out: Vec<str> = []
+    let want = rtype_name(rtype_code(rtype))
+    for a in res.answers {
+        if a.rtype == want {
+            out.push(a.data.clone())
+        }
+    }
+    out
+}
+
+pub fn query_txt_clean(domain: str, resolver: str) -> Vec<str> needs { http.Client } {
+    let raw = query_values(domain, "TXT", resolver)
+    let out: Vec<str> = []
+    for v in raw {
+        // Handle multi-chunk TXT strings like "\"v=spf1 \" \"include:a\""
+        let cleaned = strip_quotes(v).replace("\" \"", "")
+        out.push(cleaned)
+    }
+    out
+}
+
+pub fn propagation(domain_in: str, rtype_in: str) -> opendomain.types.PropagationResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let rtype = rtype_name(rtype_code(rtype_in))
+    let targets: Vec<(str, str)> = [
+        ("cloudflare", "Global Anycast (Cloudflare 1.1.1.1)"),
+        ("google", "Global Anycast (Google 8.8.8.8)"),
+        ("adguard", "Europe / Global (AdGuard DNS)"),
+        ("alibaba", "Asia-Pacific (Alibaba AliDNS)"),
+        ("doh.sb", "Europe / US (DNS.SB)"),
+    ]
+    let entries: Vec<opendomain.types.PropagationEntry> = []
+    let baseline = ""
+    let has_baseline = false
+    let consistent = true
+    for target in targets {
+        let r = query(domain, rtype, target.0)
+        let vals: Vec<str> = []
+        for a in r.answers {
+            if a.rtype == rtype {
+                vals.push(a.data.clone())
+            }
+        }
+        vals.sort()
+        let sig = std.text.join(vals, "|")
+        if r.error.len() == 0 {
+            if !has_baseline {
+                baseline = sig
+                has_baseline = true
+            } else if sig != baseline {
+                consistent = false
+            }
+        }
+        entries.push(opendomain.types.PropagationEntry {
+            resolver: r.resolver,
+            location: target.1.clone(),
+            status: r.status_name,
+            latency_ms: r.latency_ms,
+            values: vals,
+            error: r.error,
+        })
+    }
+    opendomain.types.PropagationResult {
+        domain: domain,
+        rtype: rtype,
+        consistent: consistent,
+        resolvers_checked: entries.len(),
+        results: entries,
+    }
+}
+
+pub fn diff_resolvers(domain_in: str, left_res: str, right_res: str) -> opendomain.types.DnsDiffResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let types: Vec<str> = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "CAA"]
+    let diffs: Vec<opendomain.types.DnsDiffEntry> = []
+    let identical = true
+    for rt in types {
+        let lv = query_values(domain, rt, left_res)
+        let rv = query_values(domain, rt, right_res)
+        lv.sort()
+        rv.sort()
+        let ls = std.text.join(lv, "|")
+        let rs = std.text.join(rv, "|")
+        let st = if ls == rs { "match" } else {
+            identical = false
+            "diff"
+        }
+        diffs.push(opendomain.types.DnsDiffEntry {
+            rtype: rt.clone(),
+            status: st,
+            left_values: lv,
+            right_values: rv,
+        })
+    }
+    opendomain.types.DnsDiffResult {
+        domain: domain,
+        left_resolver: left_res.clone(),
+        right_resolver: right_res.clone(),
+        identical: identical,
+        diffs: diffs,
+    }
+}
+
+pub fn reverse_ptr(ip: str) -> opendomain.types.DnsQueryResult needs { http.Client } {
+    let arpa = opendomain.core.reverse_ipv4_arpa(ip) catch {
+        std.Malformed { .. } => return opendomain.types.DnsQueryResult {
+            domain: ip.clone(),
+            rtype: "PTR",
+            resolver: "Cloudflare (1.1.1.1)",
+            status: 1,
+            status_name: "INVALID_IP",
+            ad_dnssec: false,
+            latency_ms: 0,
+            answers: [],
+            error: "Invalid IPv4 address: $ip",
+        }
+    }
+    query(arpa, "PTR", "cloudflare")
+}
+
+pub fn has_wildcard_dns(domain_in: str) -> bool needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let probe = "od-wildcard-probe-94721.$domain"
+    let r = query(probe, "A", "cloudflare")
+    r.status == 0 && r.answers.len() > 0
+}

@@ -1,0 +1,174 @@
+namespace opendomain.devdns
+
+// Stateless wildcard-IP DNS wire encoder/decoder + UDP server in pure Blood.
+// Preserves and upgrades the original Open-Domain (sslip.io / nip.io) mission:
+//   203.0.113.10.a-i.st        -> A 203.0.113.10
+//   203-0-113-10.a-i.sh        -> A 203.0.113.10
+//   app.127.0.0.1.local.dev    -> A 127.0.0.1
+
+pub struct ResolvedIp {
+    pub qname: str
+    pub ip: std.sys.Ipv4Addr
+}
+
+pub fn parse_wildcard_ipv4(qname_in: str, suffix_in: str) -> Option<std.sys.Ipv4Addr> {
+    let qname = opendomain.core.normalize_domain(qname_in)
+    let suffix = opendomain.core.normalize_domain(suffix_in)
+    let stem = if suffix.len() > 0 {
+        if qname == suffix {
+            return .None
+        }
+        if !qname.ends_with(".$suffix") {
+            return .None
+        }
+        qname[0..(qname.len() - suffix.len() - 1)].clone()
+    } else {
+        qname
+    }
+    let labels = stem.split(".")
+    let n = labels.len()
+    // Case 1: dotted IPv4 in last 4 labels (e.g. app.203.0.113.10)
+    if n >= 4 {
+        let cand = "${labels[n - 4]}.${labels[n - 3]}.${labels[n - 2]}.${labels[n - 1]}"
+        let parsed: Option<std.sys.Ipv4Addr> = try {
+            .Some(std.sys.Ipv4Addr.parse(cand)?)
+        } catch {
+            std.Malformed { .. } => .None
+        }
+        if parsed is .Some(ip) {
+            return .Some(ip)
+        }
+    }
+    // Case 2: dashed IPv4 in last label (e.g. 203-0-113-10 or web-203-0-113-10)
+    if n >= 1 {
+        let last = labels[n - 1]
+        let dash_parts = last.split("-")
+        let dn = dash_parts.len()
+        if dn >= 4 {
+            let cand = "${dash_parts[dn - 4]}.${dash_parts[dn - 3]}.${dash_parts[dn - 2]}.${dash_parts[dn - 1]}"
+            let parsed: Option<std.sys.Ipv4Addr> = try {
+                .Some(std.sys.Ipv4Addr.parse(cand)?)
+            } catch {
+                std.Malformed { .. } => .None
+            }
+            if parsed is .Some(ip) {
+                return .Some(ip)
+            }
+        }
+    }
+    .None
+}
+
+pub struct DnsQuestion {
+    pub id: u16
+    pub flags: u16
+    pub qname: str
+    pub qtype: u16
+    pub qclass: u16
+    pub question_end: u64
+}
+
+pub fn decode_dns_question(pkt: [u8]) -> Option<DnsQuestion> {
+    if pkt.len() < 12 {
+        return .None
+    }
+    let id = ((pkt[0].to_u16() << 8u16) | pkt[1].to_u16())
+    let flags = ((pkt[2].to_u16() << 8u16) | pkt[3].to_u16())
+    let qdcount = ((pkt[4].to_u16() << 8u16) | pkt[5].to_u16())
+    if qdcount == 0u16 {
+        return .None
+    }
+    let pos: u64 = 12
+    let labels: Vec<str> = []
+    while pos < pkt.len() {
+        let l = pkt[pos].to_u64()
+        pos += 1
+        if l == 0 {
+            break
+        }
+        if l > 63 || pos + l > pkt.len() {
+            return .None
+        }
+        let seg = std.text.from_utf8_slice(pkt[pos..(pos + l)]) catch {
+            std.Malformed { .. } => return .None
+        }
+        labels.push(seg)
+        pos += l
+    }
+    if pos + 4 > pkt.len() {
+        return .None
+    }
+    let qtype = ((pkt[pos].to_u16() << 8u16) | pkt[pos + 1].to_u16())
+    let qclass = ((pkt[pos + 2].to_u16() << 8u16) | pkt[pos + 3].to_u16())
+    .Some(DnsQuestion {
+        id: id,
+        flags: flags,
+        qname: std.text.join(labels, "."),
+        qtype: qtype,
+        qclass: qclass,
+        question_end: pos + 4,
+    })
+}
+
+pub fn build_dns_response(pkt: [u8], q: DnsQuestion, ip_opt: Option<std.sys.Ipv4Addr>, ttl: u32) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(q.question_end + 32)
+    let rd = q.flags & 0x0100u16
+    let has_a = (q.qtype == 1u16 || q.qtype == 255u16) && (ip_opt is .Some(_))
+    // QR=1 (0x8000), AA=1 (0x0400), preserve RD; RCODE=0 if answer/nodata else NXDOMAIN (3)
+    let rcode: u16 = if ip_opt is .Some(_) { 0u16 } else { 3u16 }
+    let resp_flags: u16 = 0x8400u16 | rd | rcode
+    let ancount: u16 = if has_a { 1u16 } else { 0u16 }
+    out.push_u16_be(q.id)
+    out.push_u16_be(resp_flags)
+    out.push_u16_be(1u16)
+    out.push_u16_be(ancount)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    // Copy original question section verbatim
+    out.push_bytes(pkt[12..q.question_end])
+    if has_a {
+        if ip_opt is .Some(ip) {
+            // Name pointer to offset 12 (0xC00C)
+            out.push_u16_be(0xC00Cu16)
+            // TYPE A (1), CLASS IN (1)
+            out.push_u16_be(1u16)
+            out.push_u16_be(1u16)
+            // TTL
+            out.push_u32_be(ttl)
+            // RDLENGTH = 4
+            out.push_u16_be(4u16)
+            let o = ip.octets()
+            out.push_byte(o[0])
+            out.push_byte(o[1])
+            out.push_byte(o[2])
+            out.push_byte(o[3])
+        }
+    }
+    out
+}
+
+pub fn serve_udp(bind_ip: str, port: u16, suffix: str, ttl: u32) needs { std.sys.Net, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let ip = std.sys.Ipv4Addr.parse(bind_ip)?
+    let addr = std.sys.SocketAddr.v4(ip, port)
+    let fd = std.sys.bind_udp(addr)?
+    defer std.sys.Net.close_quiet(move fd)
+    std.sys.Stdio.write_out("opendomain dev-dns listening on udp://$bind_ip:$port (suffix: $suffix, ttl: $ttl)\n")?
+    let buf = std.bytes.Bytes.with_capacity(1024)
+    while true {
+        buf.clear()
+        let info = std.sys.Net.recv_from(fd, mut buf, 1024) catch {
+            std.sys.IoError { .. } => continue
+        }
+        if info.len < 12 {
+            continue
+        }
+        let pkt = buf.view_of()[0..info.len]
+        if decode_dns_question(pkt) is .Some(q) {
+            let resolved = parse_wildcard_ipv4(q.qname, suffix)
+            let resp = build_dns_response(pkt, q, resolved, ttl)
+            let _ = std.sys.Net.send_to(fd, info.addr, resp.view_of()) catch {
+                std.sys.IoError { .. } => 0
+            }
+        }
+    }
+}

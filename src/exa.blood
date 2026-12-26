@@ -1,0 +1,216 @@
+namespace opendomain.exa
+
+// Optional Layer 2 Web Intelligence powered by Exa (default web search provider).
+// Core Open-Domain works 100% locally without any API key; when EXA_API_KEY is
+// set, these helpers unlock live web/brand intelligence, historical snapshots,
+// and end-user buyer discovery through the `http.Client` typed effect.
+
+@derive(std.Json)
+priv struct ExaContentsSpec {
+    pub text: ExaTextSpec
+}
+
+@derive(std.Json)
+priv struct ExaTextSpec {
+    pub maxCharacters: u64
+}
+
+@derive(std.Json)
+priv struct ExaSearchBody {
+    pub query: str
+    pub numResults: u64
+    pub r#type: str
+    pub contents: ExaContentsSpec
+}
+
+@derive(std.Json)
+priv struct ExaHistoryBody {
+    pub query: str
+    pub numResults: u64
+    pub r#type: str
+    pub endPublishedDate: str
+    pub contents: ExaContentsSpec
+}
+
+@derive(std.Json)
+priv struct ExaBuyersBody {
+    pub query: str
+    pub numResults: u64
+    pub category: str
+    pub contents: ExaContentsSpec
+}
+
+pub fn api_key() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("EXA_API_KEY") is .Some(v) {
+        let t = v.trim()
+        if t.len() > 0 {
+            return .Some(t)
+        }
+    }
+    .None
+}
+
+pub fn parse_exa_search_json(domain: str, mode: str, query: str, body: str) -> opendomain.types.ExaIntelResult {
+    let raw = std.bytes.of_str(body)
+    try {
+        let cur = std.json.Cursor.new(raw)
+        let hits: Vec<opendomain.types.ExaHit> = []
+        if cur.get_field("results")? is .Some(arr_v) {
+            let arr = arr_v
+            while true {
+                let .Some(item) = arr.next_elem()? else { break }
+                let title = item.str_or("title", "")?
+                let url = item.str_or("url", "")?
+                let pub_date = item.str_or("publishedDate", "")?
+                let author = item.str_or("author", "")?
+                let text = item.str_or("text", "")?
+                let snippet = if text.len() > 240 {
+                    let cut = text.floor_char_boundary(240)
+                    "${text[0..cut]}..."
+                } else {
+                    text
+                }
+                hits.push(opendomain.types.ExaHit {
+                    title: title,
+                    url: url,
+                    published_date: pub_date,
+                    author: author,
+                    snippet: snippet.replace("\n", " "),
+                })
+            }
+        }
+        let summary = if hits.len() > 0 {
+            "Found ${hits.len()} web intelligence result(s) via Exa"
+        } else {
+            "No web mentions found via Exa"
+        }
+        opendomain.types.ExaIntelResult {
+            domain: domain.clone(),
+            mode: mode.clone(),
+            provider: "exa",
+            enabled: true,
+            query: query.clone(),
+            summary: summary,
+            hits: hits,
+            error: "",
+        }
+    } catch {
+        std.json.Bad { .. } => opendomain.types.ExaIntelResult {
+            domain: domain.clone(),
+            mode: mode.clone(),
+            provider: "exa",
+            enabled: true,
+            query: query.clone(),
+            summary: "",
+            hits: [],
+            error: "Failed to parse Exa API JSON response",
+        }
+    }
+}
+
+priv fn post_exa(domain: str, mode: str, query: str, json_payload: str, key: str) -> opendomain.types.ExaIntelResult needs { http.Client } {
+    let opts = http.RequestOptions {
+        headers: [
+            ("x-api-key", key.clone()),
+            ("Content-Type", "application/json"),
+            ("Accept", "application/json"),
+            ("User-Agent", "opendomain/0.1.0"),
+        ],
+        timeout: .Some(http.ClientTimeout { connect_ms: 8_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }),
+        max_response_bytes: .Some(1_048_576u64),
+    }
+    try {
+        let resp = http.Client.post("https://api.exa.ai/search", http.ClientBody.Json { data: json_payload.clone() }, opts)?
+        let txt = resp.text()?
+        if resp.status < 200u16 || resp.status >= 300u16 {
+            return opendomain.types.ExaIntelResult {
+                domain: domain.clone(),
+                mode: mode.clone(),
+                provider: "exa",
+                enabled: true,
+                query: query.clone(),
+                summary: "",
+                hits: [],
+                error: "Exa API returned HTTP ${resp.status}",
+            }
+        }
+        parse_exa_search_json(domain, mode, query, txt)
+    } catch {
+        err => opendomain.types.ExaIntelResult {
+            domain: domain.clone(),
+            mode: mode.clone(),
+            provider: "exa",
+            enabled: true,
+            query: query.clone(),
+            summary: "",
+            hits: [],
+            error: err.describe(),
+        }
+    }
+}
+
+priv fn missing_key_result(domain: str, mode: str, query: str) -> opendomain.types.ExaIntelResult {
+    opendomain.types.ExaIntelResult {
+        domain: domain.clone(),
+        mode: mode.clone(),
+        provider: "exa",
+        enabled: false,
+        query: query.clone(),
+        summary: "Exa Layer 2 is optional and inactive (set EXA_API_KEY to enable live web intelligence)",
+        hits: [],
+        error: "",
+    }
+}
+
+pub fn intel(domain_in: str, key_opt: Option<str>) -> opendomain.types.ExaIntelResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let query = "\"$domain\" company OR product OR review OR news"
+    let .Some(key) = key_opt else { return missing_key_result(domain, "intel", query) }
+    let payload = std.json.encode(ExaSearchBody {
+        query: query.clone(),
+        numResults: 6,
+        r#type: "auto",
+        contents: ExaContentsSpec { text: ExaTextSpec { maxCharacters: 400 } },
+    })
+    post_exa(domain, "intel", query, payload, key)
+}
+
+pub fn brand_check(brand_name: str, key_opt: Option<str>) -> opendomain.types.ExaIntelResult needs { http.Client } {
+    let query = "\"$brand_name\" software OR brand OR trademark OR startup"
+    let .Some(key) = key_opt else { return missing_key_result(brand_name, "brand-conflict", query) }
+    let payload = std.json.encode(ExaSearchBody {
+        query: query.clone(),
+        numResults: 6,
+        r#type: "auto",
+        contents: ExaContentsSpec { text: ExaTextSpec { maxCharacters: 300 } },
+    })
+    post_exa(brand_name, "brand-conflict", query, payload, key)
+}
+
+pub fn history_before(domain_in: str, before_iso: str, key_opt: Option<str>) -> opendomain.types.ExaIntelResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let query = "site:$domain OR \"$domain\""
+    let .Some(key) = key_opt else { return missing_key_result(domain, "history", query) }
+    let payload = std.json.encode(ExaHistoryBody {
+        query: query.clone(),
+        numResults: 6,
+        r#type: "auto",
+        endPublishedDate: before_iso.clone(),
+        contents: ExaContentsSpec { text: ExaTextSpec { maxCharacters: 350 } },
+    })
+    post_exa(domain, "history", query, payload, key)
+}
+
+pub fn buyers(domain_in: str, key_opt: Option<str>) -> opendomain.types.ExaIntelResult needs { http.Client } {
+    let psl = opendomain.core.split_psl(domain_in)
+    let keyword = if psl.sld.len() > 0 { psl.sld } else { domain_in.clone() }
+    let query = "companies and startups related to $keyword"
+    let .Some(key) = key_opt else { return missing_key_result(domain_in, "buyers", query) }
+    let payload = std.json.encode(ExaBuyersBody {
+        query: query.clone(),
+        numResults: 8,
+        category: "company",
+        contents: ExaContentsSpec { text: ExaTextSpec { maxCharacters: 300 } },
+    })
+    post_exa(domain_in, "buyers", query, payload, key)
+}

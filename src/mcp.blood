@@ -1,0 +1,256 @@
+namespace opendomain.mcp
+
+// Native Blood MCP Server over stdio using Blood's first-party `pkg/mcp`.
+// Exposes 16 structured domain/DNS/WHOIS/RDAP/Mail/Web/Recon tools with ZERO
+// API key required, plus optional Exa Layer 2 intelligence when EXA_API_KEY is set.
+
+priv fn schema_domain_only() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{"domain":{"type":"string","description":"Domain name or URL (e.g. example.com)"}},"required":["domain"]}"#)?
+}
+
+priv fn schema_dns() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{"domain":{"type":"string"},"type":{"type":"string","description":"Record type: A, AAAA, MX, NS, TXT, CNAME, SOA, CAA, PTR, DS, DNSKEY"},"resolver":{"type":"string","description":"cloudflare, google, quad9, adguard, alibaba"}},"required":["domain"]}"#)?
+}
+
+priv fn schema_text() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{"text":{"type":"string","description":"Input text, CIDR, word, or domain list"}},"required":["text"]}"#)?
+}
+
+priv fn schema_domains_list() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{"domains":{"type":"array","items":{"type":"string"}}},"required":["domains"]}"#)?
+}
+
+priv fn ro_annotations(title: str, open_world: bool) -> mcp.Tool.Annotations {
+    mcp.Tool.Annotations {
+        title: .Some(title.clone()),
+        read_only_hint: .Some(true),
+        destructive_hint: .Some(false),
+        idempotent_hint: .Some(true),
+        open_world_hint: .Some(open_world),
+    }
+}
+
+pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
+    let tools: Vec<mcp.Tool> = [
+        mcp.Tool.new("domain_rdap", "RDAP + WHOIS lookup (registrar, creation, expiry, nameservers, availability, DNSSEC)", schema_domain_only()?).with_annotations(ro_annotations("RDAP / WHOIS Lookup", true)),
+        mcp.Tool.new("domain_check_bulk", "Check availability and status for multiple domains in parallel", schema_domains_list()?).with_annotations(ro_annotations("Bulk Domain Check", true)),
+        mcp.Tool.new("domain_dotdb", "DotDB-style cross-TLD exact-match availability and taken count across major TLDs", schema_text()?).with_annotations(ro_annotations("Cross-TLD Matrix", true)),
+        mcp.Tool.new("domain_dns", "DNS-over-HTTPS record lookup (A, AAAA, MX, NS, TXT, CNAME, SOA, CAA, DNSSEC AD)", schema_dns()?).with_annotations(ro_annotations("DNS Lookup", true)),
+        mcp.Tool.new("domain_propagation", "Check global DNS propagation across 5 public resolvers", schema_dns()?).with_annotations(ro_annotations("DNS Propagation", true)),
+        mcp.Tool.new("domain_mail_audit", "Audit MX, SPF (10-lookup RFC 7208), DMARC, DKIM selectors, MTA-STS, TLS-RPT, BIMI, and RBL blacklists", schema_domain_only()?).with_annotations(ro_annotations("Email & Deliverability Audit", true)),
+        mcp.Tool.new("domain_web_inspect", "Inspect HTTP redirects, TTFB, security headers, parked/for-sale state, tech stack, and robots/llms/security.txt", schema_domain_only()?).with_annotations(ro_annotations("Web & Headers Inspector", true)),
+        mcp.Tool.new("domain_audit", "Full 360-degree domain security & health scorecard (A+ to F) combining RDAP, DNS, DNSSEC, Mail, and Web", schema_domain_only()?).with_annotations(ro_annotations("Full Domain Audit", true)),
+        mcp.Tool.new("domain_subdomains", "Passive subdomain discovery via Certificate Transparency (crt.sh)", schema_domain_only()?).with_annotations(ro_annotations("CT Subdomain Finder", true)),
+        mcp.Tool.new("domain_archive", "Wayback Machine CDX archive history and spam-signal risk check", schema_domain_only()?).with_annotations(ro_annotations("Wayback Archive Check", true)),
+        mcp.Tool.new("domain_ip_asn", "IPv4 resolution, reverse PTR, ASN, organization, and CIDR range lookup", schema_domain_only()?).with_annotations(ro_annotations("IP & ASN Lookup", true)),
+        mcp.Tool.new("domain_psl_punycode", "Offline Public Suffix List (eTLD+1) split and RFC 3492 IDN/Punycode conversion", schema_domain_only()?).with_annotations(ro_annotations("PSL & Punycode", false)),
+        mcp.Tool.new("domain_permutations", "Generate typosquatting, homoglyph, and brand lookalike permutations (dnstwist-style)", schema_domain_only()?).with_annotations(ro_annotations("Typosquat Generator", false)),
+        mcp.Tool.new("domain_hacks", "Generate clever domain hacks for a keyword across 80+ TLDs", schema_text()?).with_annotations(ro_annotations("Domain Hack Generator", false)),
+        mcp.Tool.new("domain_cidr", "Offline IPv4 CIDR / subnet calculator (network, broadcast, netmask, usable hosts, RFC scope)", schema_text()?).with_annotations(ro_annotations("CIDR Calculator", false)),
+        mcp.Tool.new("domain_intel_exa", "Optional Layer 2: live web & brand intelligence powered by Exa (requires EXA_API_KEY)", schema_domain_only()?).with_annotations(ro_annotations("Exa Web Intelligence", true)),
+    ]
+    mcp.Catalog.new(mcp.Catalog.Spec { tools: tools })?
+}
+
+priv fn ok_json_text(json_str: str) -> mcp.Tool.Result {
+    let pretty = std.json.format_pretty(json_str) catch { std.json.Bad { .. } => json_str.clone() }
+    mcp.Tool.Result {
+        content: [mcp.Content.Text { text: pretty }],
+        structured: .None,
+        status: .Ok,
+    }
+}
+
+priv fn err_text(msg: str) -> mcp.Tool.Result {
+    mcp.Tool.Result {
+        content: [mcp.Content.Text { text: msg.clone() }],
+        structured: .None,
+        status: .Error,
+    }
+}
+
+priv fn arg_str(raw: str, key: str, fallback: str) -> str {
+    let bytes = std.bytes.of_str(raw)
+    try {
+        let cur = std.json.Cursor.new(bytes)
+        cur.str_or(key, fallback)?
+    } catch {
+        std.json.Bad { .. } => fallback.clone()
+    }
+}
+
+priv fn arg_str_list(raw: str, key: str) -> Vec<str> {
+    let bytes = std.bytes.of_str(raw)
+    try {
+        let cur = std.json.Cursor.new(bytes)
+        let out: Vec<str> = []
+        if cur.get_field(key)? is .Some(arr_v) {
+            let arr = arr_v
+            while true {
+                let .Some(el) = arr.next_elem()? else { break }
+                let s = el.as_str() catch { std.json.Bad { .. } => "" }
+                if s.len() > 0 { out.push(s) }
+            }
+        }
+        out
+    } catch {
+        std.json.Bad { .. } => []
+    }
+}
+
+pub fn dispatch_tool(name: str, args_raw: str, now_days: i64) -> mcp.Tool.Result needs { http.Client, std.sys.Net, std.sys.Env } {
+    match name {
+        "domain_rdap" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.rdap.lookup(d, now_days)))
+        }
+        "domain_check_bulk" => {
+            let ds = arg_str_list(args_raw, "domains")
+            if ds.len() == 0 { return err_text("Missing required field: domains") }
+            ok_json_text(std.json.encode(opendomain.rdap.check_bulk(ds, now_days)))
+        }
+        "domain_dotdb" => {
+            let kw = arg_str(args_raw, "text", "")
+            if kw.len() == 0 { return err_text("Missing required field: text") }
+            ok_json_text(std.json.encode(opendomain.rdap.dotdb_matrix(kw, [], now_days)))
+        }
+        "domain_dns" => {
+            let d = arg_str(args_raw, "domain", "")
+            let rt = arg_str(args_raw, "type", "A")
+            let res = arg_str(args_raw, "resolver", "cloudflare")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.dns.query(d, rt, res)))
+        }
+        "domain_propagation" => {
+            let d = arg_str(args_raw, "domain", "")
+            let rt = arg_str(args_raw, "type", "A")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.dns.propagation(d, rt)))
+        }
+        "domain_mail_audit" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.mail.audit_mail(d, [])))
+        }
+        "domain_web_inspect" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.web.inspect_web(d, true)))
+        }
+        "domain_audit" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.web.full_audit(d, now_days)))
+        }
+        "domain_subdomains" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.web.find_subdomains(d, 200)))
+        }
+        "domain_archive" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.web.check_wayback(d)))
+        }
+        "domain_ip_asn" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.web.lookup_ip_asn(d)))
+        }
+        "domain_psl_punycode" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.core.split_psl(d)))
+        }
+        "domain_permutations" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.core.generate_permutations(d, 80)))
+        }
+        "domain_hacks" => {
+            let w = arg_str(args_raw, "text", "")
+            if w.len() == 0 { return err_text("Missing required field: text") }
+            ok_json_text(std.json.encode(opendomain.core.generate_domain_hacks(w)))
+        }
+        "domain_cidr" => {
+            let c = arg_str(args_raw, "text", "")
+            if c.len() == 0 { return err_text("Missing required field: text") }
+            let info = opendomain.core.parse_cidr(c) catch {
+                std.Malformed { .. } => return err_text("Invalid IPv4 CIDR: $c")
+            }
+            ok_json_text(std.json.encode(info))
+        }
+        "domain_intel_exa" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            let key = opendomain.exa.api_key()
+            ok_json_text(std.json.encode(opendomain.exa.intel(d, key)))
+        }
+        _ => err_text("Unknown tool: $name")
+    }
+}
+
+priv fn flush_outbound(mut session: mcp.Session) needs { std.sys.Stdio } {
+    let msgs = session.take_outbound()
+    for m in msgs {
+        let _ = std.sys.Stdio.write_out(m.bytes.view_of()) catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Stdio.write_out("\n") catch { std.sys.IoError { .. } => () }
+    }
+}
+
+pub fn serve_stdio(now_days: i64) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, http.Client } {
+    let catalog = build_catalog() catch {
+        _ => return 1
+    }
+    let cfg = mcp.Session.Config.new("opendomain", "0.1.0")
+    let session = mcp.Session.new(move cfg, move catalog) catch {
+        _ => return 1
+    }
+    let framer = mcp.LineFramer.new(session.max_message_bytes()) catch {
+        _ => return 1
+    }
+    let chunk = std.bytes.Bytes.with_capacity(16_384)
+    let line = std.bytes.Bytes.with_capacity(4096)
+    while true {
+        chunk.clear()
+        let n = std.sys.Stdio.read_in(mut chunk) catch {
+            std.sys.IoError { .. } => break
+        }
+        if n == 0 {
+            break
+        }
+        let pos: u64 = 0
+        let total = chunk.len()
+        while pos < total {
+            line.clear()
+            let step = framer.feed(chunk.view_of()[pos..total], mut line)
+            match step {
+                mcp.LineFramer.Step.Line { consumed } => {
+                    pos += consumed
+                    if !line.is_empty() {
+                        if session.feed(line.view_of()) is .Some(ev) {
+                            match ev {
+                                mcp.Event.CallTool { call } => {
+                                    let res = dispatch_tool(call.name, call.arguments_raw, now_days)
+                                    let _ = session.reply_tool(call.id, move res)
+                                }
+                                _ => ()
+                            }
+                        }
+                        flush_outbound(mut session)
+                    }
+                }
+                mcp.LineFramer.Step.TooLong { consumed } => {
+                    pos += consumed
+                    session.reject_oversized()
+                    flush_outbound(mut session)
+                }
+                mcp.LineFramer.Step.NeedMore => {
+                    pos = total
+                }
+            }
+        }
+    }
+    0
+}

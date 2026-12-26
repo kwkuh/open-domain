@@ -1,0 +1,514 @@
+namespace opendomain.web
+
+// Web, HTTP, Security Headers, Parked/Live/For-Sale Detector, Tech Stack,
+// robots/sitemap/llms.txt/security.txt inspector, CT Subdomain Finder (crt.sh),
+// Wayback CDX Archive & Spam Scorer, IP/ASN Lookup, and Full 360 Audit.
+
+priv fn extract_html_title(html: str) -> str {
+    let low = opendomain.core.to_lower_ascii(html)
+    let start = low.find("<title") catch { NotFound => return "" }
+    let gt = low.find_from(">", start) catch { NotFound => return "" }
+    let end = low.find_from("</title>", gt + 1) catch { NotFound => return "" }
+    if end <= gt + 1 || end > html.len() {
+        return ""
+    }
+    let slice_start = html.floor_char_boundary(gt + 1)
+    let slice_end = html.floor_char_boundary(end)
+    let raw = html[slice_start..slice_end].trim()
+    let norm = raw.replace("\n", " ").replace("\r", " ")
+    if norm.len() > 140 {
+        let cut = norm.floor_char_boundary(140)
+        norm[0..cut].clone()
+    } else {
+        norm
+    }
+}
+
+pub fn detect_site_state(status: u16, final_url: str, title: str, body: str) -> str {
+    if status == 0u16 {
+        return "unreachable"
+    }
+    let low_url = opendomain.core.to_lower_ascii(final_url)
+    let low_title = opendomain.core.to_lower_ascii(title)
+    let lim = if body.len() > 6000 { 6000 } else { body.len() }
+    let body_head = body[0..body.floor_char_boundary(lim)].clone()
+    let low_body = opendomain.core.to_lower_ascii(body_head)
+    if low_url.contains("sedoparking") || low_url.contains("dan.com") || low_url.contains("afternic.com") || low_url.contains("hugedomains.com") || low_url.contains("bodis.com") || low_url.contains("atom.com/name") || low_body.contains("domain is for sale") || low_body.contains("buy this domain") || low_title.contains("for sale") {
+        return "for-sale"
+    }
+    if low_body.contains("parked free") || low_body.contains("domain parked") || low_body.contains("parkingcrew") || low_body.contains("related links") || low_title.contains("parked") {
+        return "parked"
+    }
+    if status >= 200u16 && status < 400u16 {
+        if body.len() < 120 {
+            return "minimal"
+        }
+        return "live"
+    }
+    "http-$status"
+}
+
+priv fn push_unique_str(label: str, mut v: Vec<str>) {
+    if !v.contains(label) { v.push(label.clone()) }
+}
+
+pub fn detect_tech_signals(resp: http.ClientResponse, body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if resp.header("cf-ray") is .Some(_) { push_unique_str("Cloudflare", mut out) }
+    if resp.header("x-vercel-id") is .Some(_) { push_unique_str("Vercel", mut out) }
+    if resp.header("x-nf-request-id") is .Some(_) { push_unique_str("Netlify", mut out) }
+    if resp.header("x-amz-cf-id") is .Some(_) { push_unique_str("AWS CloudFront", mut out) }
+    if resp.header("x-github-request-id") is .Some(_) { push_unique_str("GitHub Pages", mut out) }
+    if resp.header("fly-request-id") is .Some(_) { push_unique_str("Fly.io", mut out) }
+    if resp.header("server") is .Some(sv) {
+        let sl = opendomain.core.to_lower_ascii(sv)
+        if sl.contains("cloudflare") { push_unique_str("Cloudflare", mut out) }
+        if sl.contains("nginx") { push_unique_str("Nginx", mut out) }
+        if sl.contains("apache") { push_unique_str("Apache", mut out) }
+        if sl.contains("caddy") { push_unique_str("Caddy", mut out) }
+        if sl.contains("vercel") { push_unique_str("Vercel", mut out) }
+        if sl.contains("github.com") { push_unique_str("GitHub Pages", mut out) }
+        if sl.contains("openresty") { push_unique_str("OpenResty", mut out) }
+    }
+    if resp.header("x-powered-by") is .Some(pb) {
+        push_unique_str(pb, mut out)
+    }
+    let lim = if body.len() > 16000 { 16000 } else { body.len() }
+    let body_head = body[0..body.floor_char_boundary(lim)].clone()
+    let low = opendomain.core.to_lower_ascii(body_head)
+    if low.contains("/_next/") || low.contains("__next_data__") { push_unique_str("Next.js", mut out) }
+    if low.contains("/wp-content/") || low.contains("wp-includes") { push_unique_str("WordPress", mut out) }
+    if low.contains("astro-island") || low.contains("content=\"astro") { push_unique_str("Astro", mut out) }
+    if low.contains("cdn.shopify.com") { push_unique_str("Shopify", mut out) }
+    if low.contains("tailwindcss") { push_unique_str("Tailwind CSS", mut out) }
+    out
+}
+
+priv fn check_well_known_file(base_https: str, path: str) -> bool needs { http.Client } {
+    let url = "$base_https$path"
+    let opts = http.RequestOptions {
+        headers: [("User-Agent", "opendomain/0.1.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 3_000, headers_ms: 4_000, total_ms: 5_000, idle_ms: 4_000 }),
+        max_response_bytes: .Some(32_768u64),
+    }
+    try {
+        let resp = http.Client.get(url, opts)?
+        resp.status >= 200u16 && resp.status < 300u16 && resp.body.len() > 0
+    } catch {
+        _ => false
+    }
+}
+
+pub fn inspect_web(domain_in: str, check_files: bool) -> opendomain.types.WebInspectResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let cur_url = "https://$domain/"
+    let hops: Vec<opendomain.types.RedirectHop> = []
+    let final_resp: Option<http.ClientResponse> = .None
+    let err_msg = ""
+    let first_ttfb: u64 = 0
+    let opts = http.RequestOptions {
+        headers: [("User-Agent", "opendomain/0.1.0 (+https://open-domain.com)"), ("Accept", "text/html,application/xhtml+xml,*/*")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 6_000, headers_ms: 8_000, total_ms: 12_000, idle_ms: 8_000 }),
+        max_response_bytes: .Some(262_144u64),
+    }
+    for step in 0..6 {
+        let t0 = std.perf.now_ns()
+        let r_opt: Option<http.ClientResponse> = try {
+            .Some(http.Client.get(cur_url, opts)?)
+        } catch {
+            e => {
+                err_msg = e.describe()
+                .None
+            }
+        }
+        let t1 = std.perf.now_ns()
+        let ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+        if step == 0 { first_ttfb = ms }
+        let .Some(resp) = r_opt else { break }
+        let loc = resp.header("location") ?? ""
+        hops.push(opendomain.types.RedirectHop {
+            url: cur_url.clone(),
+            status: resp.status,
+            location: loc.clone(),
+            latency_ms: ms,
+        })
+        let is_redir = (resp.status == 301u16 || resp.status == 302u16 || resp.status == 303u16 || resp.status == 307u16 || resp.status == 308u16) && loc.len() > 0
+        if is_redir {
+            if loc.starts_with("http://") || loc.starts_with("https://") {
+                cur_url = loc
+            } else if loc.starts_with("/") {
+                cur_url = "https://$domain$loc"
+            } else {
+                cur_url = "https://$domain/$loc"
+            }
+        } else {
+            final_resp = .Some(resp)
+            break
+        }
+    }
+    let .Some(resp) = final_resp else {
+        return opendomain.types.WebInspectResult {
+            domain: domain,
+            final_url: cur_url,
+            final_status: 0u16,
+            ttfb_ms: first_ttfb,
+            redirects: hops,
+            site_state: "unreachable",
+            server_header: "",
+            tech_signals: [],
+            security_headers: [],
+            headers_score: 0,
+            has_robots_txt: false,
+            has_sitemap_xml: false,
+            has_llms_txt: false,
+            has_security_txt: false,
+            title: "",
+            error: err_msg,
+        }
+    }
+    let body = resp.text() catch { _ => "" }
+    let title = extract_html_title(body)
+    let state = detect_site_state(resp.status, cur_url, title, body)
+    let server_hdr = resp.header("server") ?? ""
+    let techs = detect_tech_signals(resp, body)
+    let sec_names: Vec<str> = [
+        "strict-transport-security",
+        "content-security-policy",
+        "x-frame-options",
+        "x-content-type-options",
+        "referrer-policy",
+        "permissions-policy",
+    ]
+    let sec_checks: Vec<opendomain.types.SecurityHeaderCheck> = []
+    let present_cnt: u64 = 0
+    for hn in sec_names {
+        let hv = resp.header(hn) ?? ""
+        let ok = hv.len() > 0
+        if ok { present_cnt += 1 }
+        sec_checks.push(opendomain.types.SecurityHeaderCheck {
+            name: hn.clone(),
+            present: ok,
+            value: hv,
+        })
+    }
+    let hdr_score = (present_cnt * 100) / sec_names.len()
+    let base = "https://$domain"
+    let has_robots = if check_files { check_well_known_file(base, "/robots.txt") } else { false }
+    let has_sitemap = if check_files { check_well_known_file(base, "/sitemap.xml") } else { false }
+    let has_llms = if check_files { check_well_known_file(base, "/llms.txt") } else { false }
+    let has_sec = if check_files { check_well_known_file(base, "/.well-known/security.txt") } else { false }
+    opendomain.types.WebInspectResult {
+        domain: domain,
+        final_url: cur_url,
+        final_status: resp.status,
+        ttfb_ms: first_ttfb,
+        redirects: hops,
+        site_state: state,
+        server_header: server_hdr,
+        tech_signals: techs,
+        security_headers: sec_checks,
+        headers_score: hdr_score,
+        has_robots_txt: has_robots,
+        has_sitemap_xml: has_sitemap,
+        has_llms_txt: has_llms,
+        has_security_txt: has_sec,
+        title: title,
+        error: "",
+    }
+}
+
+// ---------- Certificate Transparency Subdomain Finder (crt.sh) ----------
+
+pub fn find_subdomains(domain_in: str, limit: u64) -> opendomain.types.SubdomainResult needs { http.Client } {
+    let domain = opendomain.core.split_psl(domain_in).apex
+    let target = if domain.len() > 0 { domain } else { opendomain.core.domain_to_ascii(domain_in) }
+    let url = "https://crt.sh/?q=%25.${opendomain.core.url_encode_query(target)}&output=json"
+    let opts = http.RequestOptions {
+        headers: [("User-Agent", "opendomain/0.1.0"), ("Accept", "application/json")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 8_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 }),
+        max_response_bytes: .Some(4_194_304u64),
+    }
+    try {
+        let resp = http.Client.get(url, opts)?
+        let txt = resp.text()?
+        let raw = std.bytes.of_str(txt)
+        let cur = std.json.Cursor.new(raw)
+        let seen = Set.new<str>()
+        let subs: Vec<str> = []
+        while true {
+            let .Some(item) = cur.next_elem()? else { break }
+            let nv = item.str_or("name_value", "")?
+            for line in nv.lines() {
+                let host = opendomain.core.to_lower_ascii(line.trim())
+                if host.starts_with("*.") {
+                    host = host[2..host.len()].clone()
+                }
+                if (host == target || host.ends_with(".$target")) && seen.insert(host.clone()) {
+                    subs.push(host)
+                    if subs.len() >= limit {
+                        break
+                    }
+                }
+            }
+            if subs.len() >= limit {
+                break
+            }
+        }
+        subs.sort()
+        opendomain.types.SubdomainResult {
+            domain: target,
+            source: "crt.sh",
+            count: subs.len(),
+            subdomains: subs,
+            error: "",
+        }
+    } catch {
+        std.json.Bad { .. } => opendomain.types.SubdomainResult {
+            domain: target,
+            source: "crt.sh",
+            count: 0,
+            subdomains: [],
+            error: "Failed to parse crt.sh JSON response",
+        }
+        err => opendomain.types.SubdomainResult {
+            domain: target,
+            source: "crt.sh",
+            count: 0,
+            subdomains: [],
+            error: err.describe(),
+        }
+    }
+}
+
+// ---------- Wayback Machine CDX Archive & Spam Scorer (SpamZilla-style, Free) ----------
+
+pub fn check_wayback(domain_in: str) -> opendomain.types.WaybackResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let url = "https://web.archive.org/cdx/search/cdx?url=${opendomain.core.url_encode_query(domain)}/*&output=json&fl=timestamp,original,statuscode,mimetype&collapse=timestamp:6&limit=50"
+    let opts = http.RequestOptions {
+        headers: [("User-Agent", "opendomain/0.1.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 8_000, headers_ms: 12_000, total_ms: 15_000, idle_ms: 12_000 }),
+        max_response_bytes: .Some(1_048_576u64),
+    }
+    try {
+        let resp = http.Client.get(url, opts)?
+        let txt = resp.text()?
+        let raw = std.bytes.of_str(txt)
+        let cur = std.json.Cursor.new(raw)
+        let first = ""
+        let last = ""
+        let count: u64 = 0
+        let samples: Vec<str> = []
+        let spam_signals: Vec<str> = []
+        let row_idx: u64 = 0
+        let spam_words: Vec<str> = ["casino", "poker", "slot", "viagra", "cialis", "porn", "betting", "payday-loan", "crypto-airdrop"]
+        while true {
+            let .Some(row) = cur.next_elem()? else { break }
+            if row_idx == 0 {
+                row_idx += 1
+                continue
+            }
+            row_idx += 1
+            let ts = {
+                let .Some(ts_c) = row.next_elem()? else { continue }
+                ts_c.as_str() catch { std.json.Bad { .. } => "" }
+            }
+            let orig = {
+                let .Some(orig_c) = row.next_elem()? else { continue }
+                orig_c.as_str() catch { std.json.Bad { .. } => "" }
+            }
+            if ts.len() >= 8 {
+                let fmt = "${ts[0..4]}-${ts[4..6]}-${ts[6..8]}"
+                if first.len() == 0 { first = fmt.clone() }
+                last = fmt
+            }
+            count += 1
+            if samples.len() < 8 && orig.len() > 0 {
+                samples.push(orig.clone())
+            }
+            let low_u = opendomain.core.to_lower_ascii(orig)
+            for sw in spam_words {
+                if low_u.contains(sw) {
+                    let sig = "Archive URL contains spam keyword: $sw"
+                    if !spam_signals.contains(sig) { spam_signals.push(sig) }
+                }
+            }
+        }
+        let risk = if spam_signals.len() >= 2 {
+            "high"
+        } else if spam_signals.len() == 1 {
+            "medium"
+        } else if count == 0 {
+            "clean-new"
+        } else {
+            "clean"
+        }
+        opendomain.types.WaybackResult {
+            domain: domain,
+            total_snapshots: count,
+            first_seen: first,
+            last_seen: last,
+            sample_urls: samples,
+            spam_signals: spam_signals,
+            risk_level: risk,
+            error: "",
+        }
+    } catch {
+        std.json.Bad { .. } => opendomain.types.WaybackResult {
+            domain: domain,
+            total_snapshots: 0,
+            first_seen: "",
+            last_seen: "",
+            sample_urls: [],
+            spam_signals: [],
+            risk_level: "unknown",
+            error: "Failed to parse Wayback CDX JSON",
+        }
+        err => opendomain.types.WaybackResult {
+            domain: domain,
+            total_snapshots: 0,
+            first_seen: "",
+            last_seen: "",
+            sample_urls: [],
+            spam_signals: [],
+            risk_level: "unknown",
+            error: err.describe(),
+        }
+    }
+}
+
+// ---------- IP / ASN / PTR Lookup ----------
+
+pub fn lookup_ip_asn(target_in: str) -> opendomain.types.IpAsnResult needs { http.Client } {
+    let t = target_in.trim()
+    let is_ip = try {
+        let _ = std.sys.Ipv4Addr.parse(t)?
+        true
+    } catch {
+        std.Malformed { .. } => false
+    }
+    let ip = if is_ip {
+        t.clone()
+    } else {
+        let a_vals = opendomain.dns.query_values(t, "A", "cloudflare")
+        if a_vals.len() > 0 { a_vals[0].clone() } else { "" }
+    }
+    if ip.len() == 0 {
+        return opendomain.types.IpAsnResult {
+            target: t,
+            ip: "",
+            ptr: "",
+            asn: "",
+            org: "",
+            country: "",
+            cidr: "",
+            error: "Could not resolve IPv4 address for target",
+        }
+    }
+    let ptr_res = opendomain.dns.reverse_ptr(ip)
+    let ptr = if ptr_res.answers.len() > 0 { ptr_res.answers[0].data.clone() } else { "" }
+    // Query RDAP IP bootstrap via rdap.org/ip/<ip>
+    let url = "https://rdap.org/ip/$ip"
+    let opts = http.RequestOptions {
+        headers: [("Accept", "application/rdap+json, application/json"), ("User-Agent", "opendomain/0.1.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 5_000, headers_ms: 8_000, total_ms: 10_000, idle_ms: 8_000 }),
+    }
+    let req = http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) }
+    try {
+        let resp = http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 4u32 })?
+        let txt = resp.text()?
+        let raw = std.bytes.of_str(txt)
+        let cur = std.json.Cursor.new(raw)
+        let name = cur.str_or("name", "")?
+        let country = cur.str_or("country", "")?
+        let handle = cur.str_or("handle", "")?
+        let start_addr = cur.str_or("startAddress", "")?
+        let end_addr = cur.str_or("endAddress", "")?
+        let cidr = if start_addr.len() > 0 && end_addr.len() > 0 { "$start_addr - $end_addr" } else { handle.clone() }
+        opendomain.types.IpAsnResult {
+            target: t,
+            ip: ip,
+            ptr: ptr,
+            asn: handle,
+            org: name,
+            country: country,
+            cidr: cidr,
+            error: "",
+        }
+    } catch {
+        std.json.Bad { .. } => opendomain.types.IpAsnResult {
+            target: t, ip: ip, ptr: ptr, asn: "", org: "", country: "", cidr: "", error: "Failed to parse RDAP IP JSON",
+        }
+        err => opendomain.types.IpAsnResult {
+            target: t, ip: ip, ptr: ptr, asn: "", org: "", country: "", cidr: "", error: err.describe(),
+        }
+    }
+}
+
+// ---------- Full 360 Domain Security & Health Audit (Hardenize + Web-Check style) ----------
+
+pub fn full_audit(domain_in: str, now_days: i64) -> opendomain.types.FullAuditResult needs { http.Client, std.sys.Net } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let rdap_res = opendomain.rdap.lookup(domain, now_days)
+    let a_q = opendomain.dns.query(domain, "A", "cloudflare")
+    let aaaa_q = opendomain.dns.query(domain, "AAAA", "cloudflare")
+    let ns_q = opendomain.dns.query(domain, "NS", "cloudflare")
+    let a_recs: Vec<str> = []
+    for a in a_q.answers { if a.rtype == "A" { a_recs.push(a.data.clone()) } }
+    let aaaa_recs: Vec<str> = []
+    for a in aaaa_q.answers { if a.rtype == "AAAA" { aaaa_recs.push(a.data.clone()) } }
+    let ns_recs: Vec<str> = []
+    for a in ns_q.answers { if a.rtype == "NS" { ns_recs.push(a.data.clone()) } }
+    let dnssec_ok = a_q.ad_dnssec || ns_q.ad_dnssec || rdap_res.dnssec_signed
+    let mail_res = opendomain.mail.audit_mail(domain, [])
+    let web_res = inspect_web(domain, true)
+    let notes: Vec<str> = []
+    let score: u64 = 0
+    if !rdap_res.available && rdap_res.error.len() == 0 {
+        score += 10
+        if rdap_res.days_until_expiry >= 0 && rdap_res.days_until_expiry < 30 {
+            notes.push("WARNING: Domain expires in ${rdap_res.days_until_expiry} days")
+        }
+    }
+    if ns_recs.len() >= 2 {
+        score += 10
+    } else {
+        notes.push("Fewer than 2 authoritative nameservers detected")
+    }
+    if dnssec_ok {
+        score += 10
+    } else {
+        notes.push("DNSSEC is not signed/validated")
+    }
+    if aaaa_recs.len() > 0 {
+        score += 5
+    } else {
+        notes.push("No IPv6 (AAAA) record configured")
+    }
+    if web_res.final_status >= 200u16 && web_res.final_status < 400u16 {
+        score += 15
+    } else {
+        notes.push("HTTPS endpoint returned status ${web_res.final_status} (${web_res.site_state})")
+    }
+    // Contribute 20 points from HTTP security headers and 30 points from email security
+    score += (web_res.headers_score * 20) / 100
+    score += (mail_res.score * 30) / 100
+    if web_res.has_security_txt { notes.push("security.txt present") }
+    if web_res.has_llms_txt { notes.push("llms.txt present (AI agent ready)") }
+    if !mail_res.spf.present { notes.push("Missing SPF record") }
+    if !mail_res.dmarc.present { notes.push("Missing DMARC record") }
+    if score > 100 { score = 100 }
+    opendomain.types.FullAuditResult {
+        domain: domain,
+        grade: opendomain.mail.score_to_grade(score),
+        score: score,
+        rdap: rdap_res,
+        a_records: a_recs,
+        aaaa_records: aaaa_recs,
+        ns_records: ns_recs,
+        dnssec_valid: dnssec_ok,
+        mail: mail_res,
+        web: web_res,
+        summary_notes: notes,
+    }
+}

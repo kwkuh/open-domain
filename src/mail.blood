@@ -1,0 +1,198 @@
+namespace opendomain.mail
+
+// Email & deliverability audit suite: MX, SPF (RFC 7208 10-lookup counter),
+// DMARC, multi-selector DKIM probing (tiru retlehs/quien), MTA-STS, TLS-RPT,
+// BIMI, DNSBL/RBL blacklist checking (tiru MXToolbox), and disposable domain check.
+
+pub fn probe_dkim(domain_in: str, extra_selectors: Vec<str>) -> Vec<opendomain.types.DkimHit> needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let selectors: Vec<str> = ["google", "selector1", "selector2", "default", "s1", "s2", "k1", "mail", "dkim", "resend"]
+    for ex in extra_selectors {
+        let t = ex.trim()
+        if t.len() > 0 && !selectors.contains(t) {
+            selectors.push(t)
+        }
+    }
+    let hits: Vec<opendomain.types.DkimHit> = []
+    for sel in selectors {
+        let fqdn = "$sel._domainkey.$domain"
+        let txts = opendomain.dns.query_txt_clean(fqdn, "cloudflare")
+        for t in txts {
+            let low = opendomain.core.to_lower_ascii(t)
+            if low.contains("v=dkim1") || low.contains("p=") {
+                let kt = if low.contains("k=ed25519") { "ed25519" } else { "rsa" }
+                let lim = if t.len() > 72 { 72 } else { t.len() }
+                let cut = t.floor_char_boundary(lim)
+                hits.push(opendomain.types.DkimHit {
+                    selector: sel.clone(),
+                    fqdn: fqdn.clone(),
+                    found: true,
+                    key_type: kt,
+                    snippet: t[0..cut].clone(),
+                })
+                break
+            }
+        }
+    }
+    hits
+}
+
+pub fn check_rbl_domain(domain_in: str) -> Vec<opendomain.types.RblHit> needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let lists: Vec<(str, str)> = [
+        ("Spamhaus DBL", "dbl.spamhaus.org"),
+        ("SURBL Multi", "multi.surbl.org"),
+        ("URIBL Multi", "multi.uribl.com"),
+    ]
+    let out: Vec<opendomain.types.RblHit> = []
+    for lst in lists {
+        let q = "$domain.${lst.1}"
+        let r = opendomain.dns.query(q, "A", "cloudflare")
+        let code = ""
+        let listed = false
+        for a in r.answers {
+            if a.rtype == "A" {
+                // Spamhaus returns 127.255.255.254 for public resolver query refusal, ignore that
+                if !a.data.starts_with("127.255.255.") {
+                    listed = true
+                    code = a.data.clone()
+                    break
+                }
+            }
+        }
+        out.push(opendomain.types.RblHit {
+            list_name: lst.0.clone(),
+            zone: lst.1.clone(),
+            listed: listed,
+            return_code: code,
+        })
+    }
+    out
+}
+
+pub fn check_rbl_ip(ip_str: str) -> Vec<opendomain.types.RblHit> needs { http.Client } {
+    let ip = std.sys.Ipv4Addr.parse(ip_str.trim()) catch {
+        std.Malformed { .. } => return []
+    }
+    let o = ip.octets()
+    let rev = "${o[3].to_u64()}.${o[2].to_u64()}.${o[1].to_u64()}.${o[0].to_u64()}"
+    let lists: Vec<(str, str)> = [
+        ("Spamhaus ZEN", "zen.spamhaus.org"),
+        ("SpamCop", "bl.spamcop.net"),
+        ("Barracuda", "b.barracudacentral.org"),
+        ("SORBS", "dnsbl.sorbs.net"),
+        ("UCEPROTECT L1", "dnsbl-1.uceprotect.net"),
+    ]
+    let out: Vec<opendomain.types.RblHit> = []
+    for lst in lists {
+        let q = "$rev.${lst.1}"
+        let r = opendomain.dns.query(q, "A", "cloudflare")
+        let code = ""
+        let listed = false
+        for a in r.answers {
+            if a.rtype == "A" && !a.data.starts_with("127.255.255.") {
+                listed = true
+                code = a.data.clone()
+                break
+            }
+        }
+        out.push(opendomain.types.RblHit {
+            list_name: lst.0.clone(),
+            zone: lst.1.clone(),
+            listed: listed,
+            return_code: code,
+        })
+    }
+    out
+}
+
+pub fn score_to_grade(score: u64) -> str {
+    if score >= 95 {
+        "A+"
+    } else if score >= 85 {
+        "A"
+    } else if score >= 75 {
+        "B"
+    } else if score >= 60 {
+        "C"
+    } else if score >= 45 {
+        "D"
+    } else {
+        "F"
+    }
+}
+
+pub fn audit_mail(domain_in: str, extra_selectors: Vec<str>) -> opendomain.types.MailAuditResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let mx = opendomain.dns.query_values(domain, "MX", "cloudflare")
+    let txts = opendomain.dns.query_txt_clean(domain, "cloudflare")
+    let spf_raw = ""
+    for t in txts {
+        if opendomain.core.to_lower_ascii(t).starts_with("v=spf1") {
+            spf_raw = t.clone()
+            break
+        }
+    }
+    let spf = opendomain.core.parse_spf_record(spf_raw)
+    let dmarc_txts = opendomain.dns.query_txt_clean("_dmarc.$domain", "cloudflare")
+    let dmarc_raw = ""
+    for t in dmarc_txts {
+        if opendomain.core.to_lower_ascii(t).starts_with("v=dmarc1") {
+            dmarc_raw = t.clone()
+            break
+        }
+    }
+    let dmarc = opendomain.core.parse_dmarc_record(dmarc_raw)
+    let dkim = probe_dkim(domain, extra_selectors)
+    let mta_txts = opendomain.dns.query_txt_clean("_mta-sts.$domain", "cloudflare")
+    let mta_sts = false
+    for t in mta_txts {
+        if opendomain.core.to_lower_ascii(t).contains("v=stsv1") { mta_sts = true }
+    }
+    let rpt_txts = opendomain.dns.query_txt_clean("_smtp._tls.$domain", "cloudflare")
+    let tls_rpt = false
+    for t in rpt_txts {
+        if opendomain.core.to_lower_ascii(t).contains("v=tlsrptv1") { tls_rpt = true }
+    }
+    let bimi_txts = opendomain.dns.query_txt_clean("default._bimi.$domain", "cloudflare")
+    let bimi = false
+    for t in bimi_txts {
+        if opendomain.core.to_lower_ascii(t).contains("v=bimi1") { bimi = true }
+    }
+    let rbl = check_rbl_domain(domain)
+    let listed_any = false
+    for rh in rbl {
+        if rh.listed { listed_any = true }
+    }
+    let disp = opendomain.core.is_disposable_domain(domain)
+    // Score calculation (0-100)
+    let score: u64 = 0
+    if mx.len() > 0 { score += 15 }
+    if spf.present && spf.valid { score += 25 }
+    if spf.all_qualifier.starts_with("-all") || spf.all_qualifier.starts_with("~all") { score += 5 }
+    if dmarc.present && dmarc.valid {
+        score += 15
+        if dmarc.policy == "reject" { score += 15 } else if dmarc.policy == "quarantine" { score += 10 }
+    }
+    if dkim.len() > 0 { score += 10 }
+    if mta_sts { score += 5 }
+    if tls_rpt { score += 5 }
+    if bimi { score += 5 }
+    if listed_any && score >= 40 { score -= 40 } else if listed_any { score = 0 }
+    if score > 100 { score = 100 }
+    opendomain.types.MailAuditResult {
+        domain: domain,
+        mx_records: mx,
+        has_mx: mx.len() > 0,
+        is_disposable: disp,
+        spf: spf,
+        dmarc: dmarc,
+        dkim_hits: dkim,
+        mta_sts_present: mta_sts,
+        tls_rpt_present: tls_rpt,
+        bimi_present: bimi,
+        rbl_hits: rbl,
+        grade: score_to_grade(score),
+        score: score,
+    }
+}

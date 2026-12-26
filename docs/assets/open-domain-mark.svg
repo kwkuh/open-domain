@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 260" fill="none">
+  <defs>
+    <radialGradient id="g" cx="82%" cy="18%" r="65%">
+      <stop offset="0%" stop-color="#ff5c72" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#e5162c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- Arterial Crimson Poster Card -->
+  <rect width="920" height="260" rx="14" fill="#e5162c"/>
+  <rect width="920" height="260" rx="14" fill="url(#g)"/>
+  <!-- Dripping Blood Edge along bottom -->
+  <path fill="#080709" d="M0,214 C48,214 58,244 76,244 C94,244 98,212 152,212 C210,212 220,252 242,252 C264,252 268,214 334,214 C394,214 402,238 418,238 C434,238 442,214 504,214 C562,214 574,250 594,250 C614,250 618,214 686,214 C746,214 756,242 774,242 C792,242 798,214 862,214 C894,214 906,232 920,232 L920,260 L0,260 Z"/>
+  <!-- Outer Clot Border -->
+  <rect x="2" y="2" width="916" height="256" rx="12" stroke="#080709" stroke-width="4"/>
+  <!-- Blood Drop Emblem -->
+  <g transform="translate(46, 46)">
+    <rect width="108" height="108" rx="14" fill="#080709"/>
+    <circle cx="54" cy="54" r="32" stroke="#f6f2eb" stroke-width="4"/>
+    <ellipse cx="54" cy="54" rx="15" ry="32" stroke="#e5162c" stroke-width="3.5"/>
+    <line x1="22" y1="54" x2="86" y2="54" stroke="#e5162c" stroke-width="3.5"/>
+    <path d="M84 14C84 14 76 24.5 76 30C76 34.4 79.6 38 84 38C88.4 38 92 34.4 92 30C92 24.5 84 14 84 14Z" fill="#e5162c"/>
+  </g>
+  <!-- Monumental Wordmark -->
+  <text x="184" y="122" fill="#080709" font-family="Impact, 'Arial Narrow', sans-serif" font-size="88" letter-spacing="2">OPEN<tspan fill="#f6f2eb">-</tspan>DOMAIN</text>
+  <!-- Visceral Black Stamp Badge -->
+  <rect x="184" y="140" width="174" height="28" rx="2" fill="#080709"/>
+  <text x="196" y="159" fill="#f6f2eb" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="700" letter-spacing="0.9">BUILT IN BLOOD 0.0.23</text>
+  <text x="372" y="159" fill="#080709" font-family="'IBM Plex Mono', Menlo, monospace" font-size="13" font-weight="700">2.7 MB NATIVE · 4.5 MS CLI · 32+ TOOLS · NATIVE MCP</text>
+</svg>
