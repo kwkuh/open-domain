@@ -95,7 +95,7 @@ pub fn record_snapshot(path: str, cur: opendomain.types.WatchSnapshot) -> opendo
     }
 }
 
-pub fn watch_domain(domain_in: str, store_path: str, captured_at: str, now_days: i64) -> opendomain.types.WatchReport needs { http.Client, std.sys.Net, std.sys.Fs } {
+pub fn watch_domain(domain_in: str, store_path: str, captured_at: str, now_days: i64) -> opendomain.types.WatchReport needs { http.Client, std.sys.Net, std.sys.Fs, std.sys.Env } {
     let domain = opendomain.core.domain_to_ascii(domain_in)
     let rdap = opendomain.rdap.lookup(domain, now_days)
     let a = opendomain.dns.query_values(domain, "A", "cloudflare")

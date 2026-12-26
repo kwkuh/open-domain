@@ -1,9 +1,9 @@
 namespace opendomain.dns
 
-// DNS-over-HTTPS (Cloudflare, Google, Quad9, AdGuard, Mullvad), multi-resolver
-// global propagation, DNSSEC AD validation, reverse PTR, wildcard detection,
-// and resolver-to-resolver DNS diffing. All network calls go through the
-// `http.Client` typed effect, so every test runs 100% offline with `http.Client.Stub`.
+// DNS-over-HTTPS (Cloudflare, Google, Quad9, AdGuard, Alibaba, DNS.SB),
+// multi-resolver global propagation with /24 IPv4 and /48 IPv6 load-balancer
+// pool matching, DNSSEC AD validation, reverse PTR, wildcard detection,
+// and resolver-to-resolver DNS diffing.
 
 pub fn rtype_code(rt: str) -> u64 {
     match opendomain.core.to_lower_ascii(rt.trim()) {
@@ -79,6 +79,7 @@ pub fn resolver_url(name: str) -> (str, str) {
         "alibaba" => ("https://dns.alidns.com/resolve", "Alibaba DNS (Asia)")
         "alidns" => ("https://dns.alidns.com/resolve", "Alibaba DNS (Asia)")
         "doh.sb" => ("https://doh.sb/dns-query", "DNS.SB (Global)")
+        "controld" => ("https://freedns.controld.com/p0", "Control D")
         _ => ("https://cloudflare-dns.com/dns-query", "Cloudflare (1.1.1.1)")
     }
 }
@@ -87,6 +88,15 @@ pub fn strip_quotes(s: str) -> str {
     let t = s.trim()
     if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") {
         t[1..(t.len() - 1)].clone()
+    } else {
+        t
+    }
+}
+
+pub fn strip_trailing_dot(s: str) -> str {
+    let t = s.trim()
+    if t.ends_with(".") && t.len() > 1 {
+        t[0..(t.len() - 1)].clone()
     } else {
         t
     }
@@ -150,7 +160,7 @@ pub fn query(domain_in: str, rtype_in: str, resolver_in: str) -> opendomain.type
     let url = "$base?name=$qname&type=$rtype&do=true"
     let t0 = std.perf.now_ns()
     let opts = http.RequestOptions {
-        headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.1.0")],
+        headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.2.0")],
         timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 6_000, total_ms: 8_000, idle_ms: 6_000 }),
     }
     try {
@@ -190,15 +200,89 @@ pub fn query_values(domain: str, rtype: str, resolver: str) -> Vec<str> needs { 
     out
 }
 
+pub fn query_ns_clean(domain: str) -> (Vec<str>, bool, bool) needs { http.Client } {
+    // Returns (nameservers_lower_no_dot, is_nxdomain, answered)
+    let providers: Vec<str> = ["cloudflare", "google"]
+    for p in providers {
+        let res = query(domain, "NS", p)
+        if res.error.len() > 0 { continue }
+        if res.status == 3 {
+            return ([], true, true)
+        }
+        if res.status == 0 {
+            let out: Vec<str> = []
+            for a in res.answers {
+                if a.rtype == "NS" {
+                    let h = opendomain.core.to_lower_ascii(strip_trailing_dot(a.data))
+                    if h.len() > 0 && !out.contains(h) {
+                        out.push(h)
+                    }
+                }
+            }
+            return (out, false, true)
+        }
+    }
+    ([], false, false)
+}
+
 pub fn query_txt_clean(domain: str, resolver: str) -> Vec<str> needs { http.Client } {
     let raw = query_values(domain, "TXT", resolver)
     let out: Vec<str> = []
     for v in raw {
-        // Handle multi-chunk TXT strings like "\"v=spf1 \" \"include:a\""
         let cleaned = strip_quotes(v).replace("\" \"", "")
         out.push(cleaned)
     }
     out
+}
+
+priv fn ip_pool_block(val: str, rtype: str) -> str {
+    if rtype == "A" {
+        let parts = val.split(".")
+        if parts.len() >= 3 {
+            return "${parts[0]}.${parts[1]}.${parts[2]}"
+        }
+        return val.clone()
+    }
+    if rtype == "AAAA" {
+        let parts = val.split(":")
+        if parts.len() >= 3 {
+            return "${parts[0]}:${parts[1]}:${parts[2]}"
+        }
+        return val.clone()
+    }
+    val.clone()
+}
+
+priv fn values_match_pool(vals: Vec<str>, expected: Vec<str>, rtype: str) -> bool {
+    if vals.len() == 0 && expected.len() == 0 {
+        return true
+    }
+    if vals.len() == 0 || expected.len() == 0 {
+        return false
+    }
+    // Exact match OR same /24 IPv4 / /48 IPv6 load-balancer pool
+    if rtype == "A" || rtype == "AAAA" {
+        let exp_blocks: Vec<str> = []
+        for e in expected {
+            let b = ip_pool_block(e, rtype)
+            if !exp_blocks.contains(b) { exp_blocks.push(b) }
+        }
+        for v in vals {
+            if !expected.contains(v) && !exp_blocks.contains(ip_pool_block(v, rtype)) {
+                return false
+            }
+        }
+        return true
+    }
+    if vals.len() != expected.len() {
+        return false
+    }
+    for i in 0..vals.len() {
+        if vals[i] != expected[i] {
+            return false
+        }
+    }
+    true
 }
 
 pub fn propagation(domain_in: str, rtype_in: str) -> opendomain.types.PropagationResult needs { http.Client } {
@@ -207,45 +291,166 @@ pub fn propagation(domain_in: str, rtype_in: str) -> opendomain.types.Propagatio
     let targets: Vec<(str, str)> = [
         ("cloudflare", "Global Anycast (Cloudflare 1.1.1.1)"),
         ("google", "Global Anycast (Google 8.8.8.8)"),
+        ("quad9", "Switzerland / Global (Quad9 9.9.9.9)"),
         ("adguard", "Europe / Global (AdGuard DNS)"),
         ("alibaba", "Asia-Pacific (Alibaba AliDNS)"),
         ("doh.sb", "Europe / US (DNS.SB)"),
     ]
-    let entries: Vec<opendomain.types.PropagationEntry> = []
-    let baseline = ""
-    let has_baseline = false
-    let consistent = true
+
+    // Fire all resolver DoH queries concurrently via execute_all
+    let reqs: Vec<http.ClientRequest> = []
+    let labels: Vec<str> = []
+    let qname = opendomain.core.url_encode_query(domain)
+    let t0 = std.perf.now_ns()
     for target in targets {
-        let r = query(domain, rtype, target.0)
+        let (base, label) = resolver_url(target.0)
+        labels.push(label)
+        let url = "$base?name=$qname&type=$rtype&do=true"
+        let opts = http.RequestOptions {
+            headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.2.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 7_000, idle_ms: 5_000 }),
+        }
+        let req = http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) }
+        reqs.push(req)
+    }
+    let resps = http.Client.execute_all(reqs.view_of(), 6u64)
+    let t1 = std.perf.now_ns()
+    let batch_ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+
+    let raw_results: Vec<opendomain.types.DnsQueryResult> = []
+    let raw_vals: Vec<Vec<str>> = []
+    let raw_ttls: Vec<u64> = []
+    let sigs: Vec<str> = []
+    let sig_counts: Vec<u64> = []
+    let sig_vals: Vec<Vec<str>> = []
+
+    for i in 0..resps.len() {
+        let label = labels[i].clone()
+        let qr = match resps[i] {
+            std.Result.Ok { value } => {
+                let txt = value.text() catch { _ => "" }
+                parse_doh_json(domain, rtype, label, txt, batch_ms)
+            }
+            std.Result.Err { error } => opendomain.types.DnsQueryResult {
+                domain: domain.clone(),
+                rtype: rtype.clone(),
+                resolver: label,
+                status: 2,
+                status_name: "NETWORK_ERROR",
+                ad_dnssec: false,
+                latency_ms: batch_ms,
+                answers: [],
+                error: error.describe(),
+            }
+        }
         let vals: Vec<str> = []
-        for a in r.answers {
+        let min_ttl: u64 = 0
+        let has_ttl = false
+        for a in qr.answers {
             if a.rtype == rtype {
-                vals.push(a.data.clone())
+                let dv = if rtype == "NS" || rtype == "CNAME" {
+                    opendomain.core.to_lower_ascii(strip_trailing_dot(a.data))
+                } else {
+                    a.data.clone()
+                }
+                if !vals.contains(dv) { vals.push(dv) }
+                if !has_ttl || a.ttl < min_ttl {
+                    min_ttl = a.ttl
+                    has_ttl = true
+                }
             }
         }
         vals.sort()
-        let sig = std.text.join(vals, "|")
-        if r.error.len() == 0 {
-            if !has_baseline {
-                baseline = sig
-                has_baseline = true
-            } else if sig != baseline {
-                consistent = false
+        if qr.error.len() == 0 && (qr.status == 0 || qr.status == 3) && vals.len() > 0 {
+            let sig = std.text.join(vals, "|")
+            let found_idx: i64 = -1
+            for j in 0..sigs.len() {
+                if sigs[j] == sig {
+                    found_idx = j.to_i64()
+                    break
+                }
+            }
+            if found_idx >= 0 {
+                let idx = found_idx.to_u64()
+                sig_counts[idx] = sig_counts[idx] + 1
+            } else {
+                sigs.push(sig)
+                sig_counts.push(1)
+                sig_vals.push(vals.clone())
             }
         }
+        raw_results.push(qr)
+        raw_vals.push(vals)
+        raw_ttls.push(min_ttl)
+    }
+
+    // Choose expected answer from majority across public resolvers
+    let expected: Vec<str> = []
+    let expected_from = ""
+    let best_count: u64 = 0
+    for j in 0..sig_counts.len() {
+        if sig_counts[j] > best_count {
+            best_count = sig_counts[j]
+            expected = sig_vals[j].clone()
+            expected_from = "majority"
+        }
+    }
+
+    let entries: Vec<opendomain.types.PropagationEntry> = []
+    let match_c: u64 = 0
+    let diff_c: u64 = 0
+    let empty_c: u64 = 0
+    let err_c: u64 = 0
+
+    for i in 0..raw_results.len() {
+        let qr = raw_results[i].clone()
+        let vals = raw_vals[i].clone()
+        let ttl = raw_ttls[i]
+        let state = if qr.error.len() > 0 || (qr.status != 0 && qr.status != 3) {
+            err_c += 1
+            "error"
+        } else if vals.len() == 0 {
+            if expected.len() == 0 {
+                match_c += 1
+                "match"
+            } else {
+                empty_c += 1
+                "empty"
+            }
+        } else if values_match_pool(vals.clone(), expected.clone(), rtype) {
+            match_c += 1
+            "match"
+        } else {
+            diff_c += 1
+            "different"
+        }
         entries.push(opendomain.types.PropagationEntry {
-            resolver: r.resolver,
-            location: target.1.clone(),
-            status: r.status_name,
-            latency_ms: r.latency_ms,
+            resolver: qr.resolver,
+            location: targets[i].1.clone(),
+            state: state,
+            status: qr.status_name,
+            latency_ms: qr.latency_ms,
+            ttl: ttl,
             values: vals,
-            error: r.error,
+            error: qr.error,
         })
     }
+
+    let answered = entries.len() - err_c
+    let pct = if answered > 0 { (match_c * 100) / answered } else { 0 }
+    let consistent = diff_c == 0 && empty_c == 0 && answered > 0
+
     opendomain.types.PropagationResult {
         domain: domain,
         rtype: rtype,
         consistent: consistent,
+        expected: expected,
+        expected_from: expected_from,
+        match_count: match_c,
+        different_count: diff_c,
+        empty_count: empty_c,
+        error_count: err_c,
+        percent: pct,
         resolvers_checked: entries.len(),
         results: entries,
     }

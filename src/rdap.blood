@@ -1,7 +1,8 @@
 namespace opendomain.rdap
 
-// IANA RDAP lookup + WHOIS port 43 TCP fallback + domain availability,
-// bulk scanner, DotDB-style cross-TLD matrix, and domain age/expiry calculator.
+// Authoritative IANA RDAP (with cached IANA dns.json bootstrap), WHOIS port 43
+// anti-trap fallback, ICANN Spec 5 reserved integration, and 8-phase domain
+// lifecycle + gTLD drop-date window engine (ported from dotdb-dashboard).
 
 priv fn days_from_civil(y_in: i64, m_in: i64, d: i64) -> i64 {
     let y = if m_in <= 2 { y_in - 1 } else { y_in }
@@ -11,6 +12,36 @@ priv fn days_from_civil(y_in: i64, m_in: i64, d: i64) -> i64 {
     let doy = (153 * mp + 2) / 5 + d - 1
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
     era * 146097 + doe - 719468
+}
+
+priv fn civil_from_days(z_in: i64) -> (i64, i64, i64) {
+    let z = z_in + 719468
+    let era = if z >= 0 { z / 146097 } else { (z - 146096) / 146097 }
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y_adj = if m <= 2 { y + 1 } else { y }
+    (y_adj, m, d)
+}
+
+priv fn pad2(n: i64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+priv fn pad4(n: i64) -> str {
+    if n < 10 { "000$n" }
+    else if n < 100 { "00$n" }
+    else if n < 1000 { "0$n" }
+    else { "$n" }
+}
+
+pub fn format_iso_date(days: i64) -> str {
+    let (y, m, d) = civil_from_days(days)
+    "${pad4(y)}-${pad2(m)}-${pad2(d)}"
 }
 
 pub fn parse_iso_date_days(iso: str) -> Option<i64> {
@@ -36,6 +67,317 @@ pub fn parse_iso_date_days(iso: str) -> Option<i64> {
         return .None
     }
     .Some(days_from_civil(y, m, d))
+}
+
+// Normalize EPP status codes:
+// "clientTransferProhibited https://icann.org/epp#clientTransferProhibited"
+//   -> "client transfer prohibited"
+pub fn normalize_epp_status(raw: str) -> str {
+    // Strip URL portion if present
+    let s = raw.trim()
+    let cut = s.find("http://") catch {
+        NotFound => s.find("https://") catch { NotFound => s.len() }
+    }
+    let head = s[0..cut].trim()
+    let out = std.bytes.Bytes.with_capacity(head.len() + 8)
+    let prev_lower = false
+    let prev_space = true
+    for i in 0..head.len() {
+        let b = head.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            if prev_lower && !prev_space {
+                out.push_byte(' ')
+            }
+            out.push_byte((b.to_u32() + 32).to_u8())
+            prev_lower = false
+            prev_space = false
+        } else if b >= 'a' && b <= 'z' {
+            out.push_byte(b)
+            prev_lower = true
+            prev_space = false
+        } else {
+            if !prev_space {
+                out.push_byte(' ')
+                prev_space = true
+            }
+            prev_lower = false
+        }
+    }
+    let res = out.to_str() catch { std.Malformed { .. } => "" }
+    res.trim()
+}
+
+pub fn normalize_epp_list(raw_list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for item in raw_list {
+        let norm = normalize_epp_status(item)
+        if norm.len() > 0 && !out.contains(norm) {
+            out.push(norm)
+        }
+    }
+    out.sort()
+    out
+}
+
+priv fn has_epp_token(epp: Vec<str>, needle: str) -> bool {
+    for e in epp {
+        if e == needle || e.contains(needle) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_gtld_for_phase(tld_in: str) -> bool {
+    let t = opendomain.core.to_lower_ascii(tld_in.trim())
+    if t.starts_with("xn--") { return false }
+    if t.len() == 2 && !t.contains(".") { return false }
+    // Multi-level ccTLD like co.uk / co.id follows ccTLD policy
+    if t.contains(".") {
+        let parts = t.split(".")
+        let last = parts[parts.len() - 1]
+        if last.len() == 2 { return false }
+    }
+    true
+}
+
+// 8-phase lifecycle classifier + ICANN gTLD drop date estimator.
+// Country-code registries set their own timelines, so drop dates are omitted on ccTLDs.
+pub fn compute_phase(
+    registered: bool,
+    reserved: bool,
+    reserved_reason: str,
+    epp_in: Vec<str>,
+    expires_iso: str,
+    tld: str,
+    now_days: i64,
+) -> opendomain.types.DomainPhase {
+    if reserved && !registered {
+        return opendomain.types.DomainPhase {
+            key: "reserved",
+            label: "Reserved",
+            tone: "hold",
+            detail: if reserved_reason.len() > 0 { reserved_reason.clone() } else { "Reserved by registry policy." },
+            drop_from: "",
+            drop_by: "",
+        }
+    }
+    if !registered {
+        return opendomain.types.DomainPhase {
+            key: "available",
+            label: "Available",
+            tone: "ok",
+            detail: "Not registered. Anyone can register it now.",
+            drop_from: "",
+            drop_by: "",
+        }
+    }
+    let epp = normalize_epp_list(epp_in)
+    let g = is_gtld_for_phase(tld)
+    let exp_opt = parse_iso_date_days(expires_iso)
+
+    if has_epp_token(epp.clone(), "pending delete") {
+        return opendomain.types.DomainPhase {
+            key: "pending-delete",
+            label: "Pending delete",
+            tone: "failed",
+            detail: if g {
+                "Can no longer be restored. Released to the public within 5 days of entering this phase."
+            } else {
+                "Can no longer be restored. This registry sets its own release date."
+            },
+            drop_from: if g { format_iso_date(now_days) } else { "" },
+            drop_by: if g { format_iso_date(now_days + 5) } else { "" },
+        }
+    }
+    if has_epp_token(epp.clone(), "redemption") {
+        return opendomain.types.DomainPhase {
+            key: "redemption",
+            label: "Redemption",
+            tone: "failed",
+            detail: if g {
+                "Expired and removed from service. Owner can restore for a fee for 30 days, then 5 days of pending delete."
+            } else {
+                "Expired and removed from service. Owner can still restore it. This registry sets its own timeline."
+            },
+            drop_from: if g { format_iso_date(now_days + 5) } else { "" },
+            drop_by: if g { format_iso_date(now_days + 35) } else { "" },
+        }
+    }
+    if exp_opt is .Some(exp_days) {
+        if exp_days < now_days {
+            return opendomain.types.DomainPhase {
+                key: "expired",
+                label: "Expired",
+                tone: "pending",
+                detail: if g {
+                    "Past expiry date and in registrar grace period (up to 45 days). Many registrars auction names here."
+                } else {
+                    "Past its expiry date. What happens next depends on this registry."
+                },
+                drop_from: if g { format_iso_date(exp_days + 35) } else { "" },
+                drop_by: if g { format_iso_date(exp_days + 80) } else { "" },
+            }
+        }
+    }
+    if has_epp_token(epp.clone(), "server hold") || has_epp_token(epp.clone(), "client hold") {
+        let lbl = if has_epp_token(epp.clone(), "server hold") { "Registry hold" } else { "Registrar hold" }
+        return opendomain.types.DomainPhase {
+            key: "on-hold",
+            label: lbl,
+            tone: "failed",
+            detail: "Taken out of DNS on purpose, so the name does not resolve. Usually unpaid, unverified, or under dispute.",
+            drop_from: "",
+            drop_by: "",
+        }
+    }
+    if exp_opt is .Some(exp_days) {
+        let rem = exp_days - now_days
+        if rem >= 0 && rem < 30 {
+            return opendomain.types.DomainPhase {
+                key: "expiring",
+                label: "Expiring soon",
+                tone: "pending",
+                detail: "Expires in $rem days unless renewed.",
+                drop_from: "",
+                drop_by: "",
+            }
+        }
+    }
+    if epp.len() == 0 && expires_iso.len() == 0 {
+        return opendomain.types.DomainPhase {
+            key: "unknown",
+            label: "Unknown",
+            tone: "hold",
+            detail: "The registry record could not be read completely.",
+            drop_from: "",
+            drop_by: "",
+        }
+    }
+    let locked = has_epp_token(epp.clone(), "client transfer prohibited") || has_epp_token(epp, "server transfer prohibited")
+    opendomain.types.DomainPhase {
+        key: "active",
+        label: "Active",
+        tone: "ok",
+        detail: if locked { "Registered and locked against transfer." } else { "Registered and in use." },
+        drop_from: "",
+        drop_by: "",
+    }
+}
+
+// Parse IANA RDAP bootstrap JSON (`data.iana.org/rdap/dns.json`) -> Map<tld, base_url>
+pub fn parse_rdap_bootstrap(body: str) -> Map<str, str> {
+    let map: Map<str, str> = std.Map.new()
+    let raw = std.bytes.of_str(body)
+    let _ = try {
+        let cur = std.json.Cursor.new(raw)
+        if cur.get_field("services")? is .Some(svcs_v) {
+            let svcs = svcs_v
+            while true {
+                let .Some(svc_v) = svcs.next_elem()? else { break }
+                let svc = svc_v
+                let .Some(tlds_v) = svc.next_elem()? else { continue }
+                let tlds_arr = tlds_v
+                let tlds: Vec<str> = []
+                while true {
+                    let .Some(tc) = tlds_arr.next_elem()? else { break }
+                    let ts = opendomain.core.to_lower_ascii(tc.as_str() catch { std.json.Bad { .. } => "" })
+                    if ts.len() > 0 { tlds.push(ts) }
+                }
+                let .Some(urls_v) = svc.next_elem()? else { continue }
+                let urls_arr = urls_v
+                let base_url = ""
+                while true {
+                    let .Some(uc) = urls_arr.next_elem()? else { break }
+                    let us = uc.as_str() catch { std.json.Bad { .. } => "" }
+                    if us.len() > 0 && base_url.len() == 0 {
+                        base_url = if us.ends_with("/") { us[0..(us.len() - 1)].clone() } else { us }
+                    }
+                }
+                if base_url.len() > 0 {
+                    for t in tlds {
+                        map.insert(t.clone(), base_url.clone())
+                    }
+                }
+            }
+        }
+        ()
+    } catch {
+        std.json.Bad { .. } => ()
+    }
+    map
+}
+
+pub fn cache_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("OPENDOMAIN_CACHE_DIR") is .Some(d) {
+        return d
+    }
+    if std.sys.Env.var_non_empty("HOME") is .Some(h) {
+        return "$h/.cache/opendomain"
+    }
+    ".opendomain-cache"
+}
+
+pub fn read_cached_file_in(dir: str, filename: str, max_age_days: i64, now_days: i64) -> Option<str> needs { std.sys.Fs } {
+    let path = "$dir/$filename"
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return .None }
+    let mod_days = st.modified.ns / 86_400_000_000_000i64
+    if mod_days > 0 && now_days - mod_days > max_age_days {
+        return .None
+    }
+    let txt = std.sys.Fs.read_text(path) catch { _ => return .None }
+    if txt.len() == 0 { return .None }
+    .Some(txt)
+}
+
+pub fn write_cached_file_in(dir: str, filename: str, content: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => return }
+    let path = "$dir/$filename"
+    let raw = std.bytes.of_str(content)
+    let vec: Vec<u8> = []
+    for b in raw { vec.push(b) }
+    let _ = std.sys.Fs.write(path, vec) catch { std.sys.IoError { .. } => () }
+}
+
+pub fn read_cached_file(filename: str, max_age_days: i64, now_days: i64) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    read_cached_file_in(cache_dir(), filename, max_age_days, now_days)
+}
+
+pub fn write_cached_file(filename: str, content: str) needs { std.sys.Fs, std.sys.Env } {
+    write_cached_file_in(cache_dir(), filename, content)
+}
+
+pub fn load_rdap_bootstrap_in(dir: str, now_days: i64) -> Map<str, str> needs { http.Client, std.sys.Fs } {
+    if read_cached_file_in(dir, "rdap-bootstrap.json", 7, now_days) is .Some(cached) {
+        let m = parse_rdap_bootstrap(cached)
+        if m.len() > 100 { return m }
+    }
+    let opts = http.RequestOptions {
+        headers: [("Accept", "application/json"), ("User-Agent", "opendomain/0.2.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 5_000, headers_ms: 10_000, total_ms: 15_000, idle_ms: 10_000 }),
+    }
+    let body_opt: Option<str> = try {
+        let resp = http.Client.get("https://data.iana.org/rdap/dns.json", opts)?
+        if resp.status >= 200u16 && resp.status < 300u16 {
+            .Some(resp.text()?)
+        } else {
+            .None
+        }
+    } catch {
+        _ => .None
+    }
+    if body_opt is .Some(body) {
+        let m = parse_rdap_bootstrap(body)
+        if m.len() > 100 {
+            write_cached_file_in(dir, "rdap-bootstrap.json", body)
+            return m
+        }
+    }
+    std.Map.new()
+}
+
+pub fn load_rdap_bootstrap(now_days: i64) -> Map<str, str> needs { http.Client, std.sys.Fs, std.sys.Env } {
+    load_rdap_bootstrap_in(cache_dir(), now_days)
 }
 
 priv fn extract_vcard_fn(entity: std.json.Cursor) -> str {
@@ -66,9 +408,63 @@ priv fn extract_vcard_fn(entity: std.json.Cursor) -> str {
 
 pub fn parse_rdap_json(domain: str, body: str, now_days: i64) -> opendomain.types.RdapResult {
     let raw = std.bytes.of_str(body)
+    let want_dom = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(domain))
+    let psl = opendomain.core.split_psl(want_dom)
     try {
         let cur = std.json.Cursor.new(raw)
-        let ldh = cur.str_or("ldhName", domain)?
+        // Guard: some registries return HTTP 200 with errorCode=404 for open domains
+        let err_code = cur.u64_or("errorCode", 0)?
+        if err_code == 404 {
+            let res_info = opendomain.reserved.check_domain(want_dom)
+            let ph = compute_phase(false, res_info.reserved, res_info.reason, [], "", psl.tld, now_days)
+            return opendomain.types.RdapResult {
+                domain: want_dom,
+                source: "rdap",
+                available: !res_info.reserved,
+                reserved: res_info.reserved,
+                reserved_reason: res_info.reason,
+                status_label: if res_info.reserved { "reserved" } else { "available" },
+                phase: ph,
+                registrar: "",
+                created_at: "",
+                updated_at: "",
+                expires_at: "",
+                age_days: -1,
+                days_until_expiry: -1,
+                epp_statuses: [],
+                nameservers: [],
+                dnssec_signed: false,
+                raw_summary: "RDAP errorCode 404",
+                error: "",
+            }
+        }
+        let ldh_raw = cur.str_or("ldhName", "")?
+        let ldh = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(ldh_raw))
+        // Guard: some registries return another/parent domain object for nonexistent names
+        if ldh.len() == 0 || ldh != want_dom {
+            let ph_u = compute_phase(true, false, "", [], "", psl.tld, now_days)
+            return opendomain.types.RdapResult {
+                domain: want_dom,
+                source: "rdap",
+                available: false,
+                reserved: false,
+                reserved_reason: "",
+                status_label: "unknown",
+                phase: ph_u,
+                registrar: "",
+                created_at: "",
+                updated_at: "",
+                expires_at: "",
+                age_days: -1,
+                days_until_expiry: -1,
+                epp_statuses: [],
+                nameservers: [],
+                dnssec_signed: false,
+                raw_summary: "",
+                error: if ldh.len() == 0 { "RDAP 200 without ldhName" } else { "RDAP returned different domain ($ldh)" },
+            }
+        }
+
         let statuses: Vec<str> = []
         if cur.get_field("status")? is .Some(st_arr_v) {
             let st_arr = st_arr_v
@@ -78,13 +474,15 @@ pub fn parse_rdap_json(domain: str, body: str, now_days: i64) -> opendomain.type
                 if s.len() > 0 { statuses.push(s) }
             }
         }
+        let norm_epp = normalize_epp_list(statuses)
+
         let nss: Vec<str> = []
         if cur.get_field("nameservers")? is .Some(ns_arr_v) {
             let ns_arr = ns_arr_v
             while true {
                 let .Some(item) = ns_arr.next_elem()? else { break }
-                let ns = item.str_or("ldhName", "")?
-                if ns.len() > 0 { nss.push(opendomain.core.to_lower_ascii(ns)) }
+                let ns = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(item.str_or("ldhName", "")?))
+                if ns.len() > 0 && !nss.contains(ns) { nss.push(ns) }
             }
         }
         let created = ""
@@ -98,7 +496,7 @@ pub fn parse_rdap_json(domain: str, body: str, now_days: i64) -> opendomain.type
                 let dt = ev.str_or("eventDate", "")?
                 if act == "registration" && created.len() == 0 {
                     created = dt
-                } else if act == "last changed" && updated.len() == 0 {
+                } else if (act == "last changed" || act == "last update of rdap database") && updated.len() == 0 {
                     updated = dt
                 } else if act == "expiration" && expires.len() == 0 {
                     expires = dt
@@ -139,31 +537,23 @@ pub fn parse_rdap_json(domain: str, body: str, now_days: i64) -> opendomain.type
         }
         let age: i64 = if parse_iso_date_days(created) is .Some(cd) { now_days - cd } else { -1 }
         let rem: i64 = if parse_iso_date_days(expires) is .Some(ed) { ed - now_days } else { -1 }
-        let st_label = "registered"
-        for st in statuses {
-            let sl = opendomain.core.to_lower_ascii(st)
-            if sl.contains("pending delete") || sl.contains("pendingdelete") {
-                st_label = "pending-delete"
-                break
-            } else if sl.contains("redemption") {
-                st_label = "redemption"
-                break
-            } else if sl.contains("hold") {
-                st_label = "hold"
-            }
-        }
+        let ph = compute_phase(true, false, "", norm_epp.clone(), expires, psl.tld, now_days)
+        let st_label = if ph.key == "active" || ph.key == "expiring" { "registered" } else { ph.key.clone() }
         opendomain.types.RdapResult {
-            domain: opendomain.core.to_lower_ascii(ldh),
+            domain: ldh,
             source: "rdap",
             available: false,
+            reserved: false,
+            reserved_reason: "",
             status_label: st_label,
+            phase: ph,
             registrar: registrar,
             created_at: created,
             updated_at: updated,
             expires_at: expires,
             age_days: age,
             days_until_expiry: rem,
-            epp_statuses: statuses,
+            epp_statuses: norm_epp,
             nameservers: nss,
             dnssec_signed: dnssec,
             raw_summary: "",
@@ -171,10 +561,13 @@ pub fn parse_rdap_json(domain: str, body: str, now_days: i64) -> opendomain.type
         }
     } catch {
         std.json.Bad { .. } => opendomain.types.RdapResult {
-            domain: domain.clone(),
+            domain: want_dom,
             source: "rdap",
             available: false,
+            reserved: false,
+            reserved_reason: "",
             status_label: "unknown",
+            phase: compute_phase(true, false, "", [], "", psl.tld, now_days),
             registrar: "",
             created_at: "",
             updated_at: "",
@@ -190,15 +583,82 @@ pub fn parse_rdap_json(domain: str, body: str, now_days: i64) -> opendomain.type
     }
 }
 
+// Anti-trap WHOIS parser:
+// Some registries (e.g. whois.nic.ly) echo `Domain Name: santai.ly` ABOVE `No Object Found`.
+// So we parse REAL registration evidence fields (registrar, dates, nameservers, status)
+// BEFORE checking not-found markers; echoed Domain Name alone never counts as evidence.
 pub fn parse_whois_text(domain: str, raw_text: str, now_days: i64) -> opendomain.types.RdapResult {
+    let want_dom = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(domain))
+    let psl = opendomain.core.split_psl(want_dom)
+    let registrar = ""
+    let created = ""
+    let updated = ""
+    let expires = ""
+    let raw_statuses: Vec<str> = []
+    let nss: Vec<str> = []
+    let dnssec = false
+
+    for line in raw_text.lines() {
+        let t = line.trim()
+        if t.len() == 0 || t.starts_with("%") || t.starts_with("#") || t.starts_with(">>>") {
+            continue
+        }
+        let colon = t.find(":") catch { NotFound => continue }
+        let k = opendomain.core.to_lower_ascii(t[0..colon].trim())
+        let v = t[(colon + 1)..t.len()].trim()
+        if v.len() == 0 { continue }
+        // Deliberately ignore echoed `domain name:` / `domain:` lines as registration evidence
+        if k == "domain name" || k == "domain" {
+            continue
+        }
+        if (k == "registrar" || k == "sponsoring registrar" || k == "registrar name" || k == "registrar organization") && registrar.len() == 0 {
+            registrar = v
+        } else if (k == "creation date" || k == "created" || k == "created on" || k == "registration time" || k == "registered on" || k == "activation") && created.len() == 0 {
+            created = v
+        } else if (k == "updated date" || k == "last updated" || k == "changed" || k == "last modified") && updated.len() == 0 {
+            updated = v
+        } else if (k == "registry expiry date" || k == "expiration date" || k == "expires on" || k == "expiry date" || k == "paid-till" || k == "expiration time" || k == "free-date" || k == "expire") && expires.len() == 0 {
+            expires = v
+        } else if k == "domain status" || k == "status" {
+            let low_v = opendomain.core.to_lower_ascii(v)
+            if low_v != "free" && low_v != "available" && low_v != "not registered" {
+                raw_statuses.push(v)
+            }
+        } else if k == "name server" || k == "nserver" || k == "nameserver" {
+            let ns_tok = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(v.split(" ")[0]))
+            if ns_tok.len() > 0 && !nss.contains(ns_tok) { nss.push(ns_tok) }
+        } else if k == "dnssec" {
+            let vl = opendomain.core.to_lower_ascii(v)
+            if vl.starts_with("signed") { dnssec = true }
+        }
+    }
+
+    let has_evidence = registrar.len() > 0 || created.len() > 0 || expires.len() > 0 || nss.len() > 0
     let low = opendomain.core.to_lower_ascii(raw_text)
-    let not_found = low.contains("no match for") || low.contains("not found") || low.contains("domain not found") || low.contains("no entries found") || low.contains("status: free") || low.contains("status: available") || low.contains("no data found") || low.contains("object does not exist")
-    if not_found {
+    let not_found = low.contains("no match for")
+        || low.contains("no object found")
+        || low.contains("not found")
+        || low.contains("domain not found")
+        || low.contains("no entries found")
+        || low.contains("status: free")
+        || low.contains("status: available")
+        || low.contains("no data found")
+        || low.contains("object does not exist")
+        || low.contains("is free")
+        || low.contains("nothing found")
+        || low.contains("no such domain")
+
+    if !has_evidence && not_found {
+        let res_info = opendomain.reserved.check_domain(want_dom)
+        let ph = compute_phase(false, res_info.reserved, res_info.reason, [], "", psl.tld, now_days)
         return opendomain.types.RdapResult {
-            domain: domain.clone(),
+            domain: want_dom,
             source: "whois",
-            available: true,
-            status_label: "available",
+            available: !res_info.reserved,
+            reserved: res_info.reserved,
+            reserved_reason: res_info.reason,
+            status_label: if res_info.reserved { "reserved" } else { "available" },
+            phase: ph,
             registrar: "",
             created_at: "",
             updated_at: "",
@@ -212,57 +672,29 @@ pub fn parse_whois_text(domain: str, raw_text: str, now_days: i64) -> opendomain
             error: "",
         }
     }
-    let registrar = ""
-    let created = ""
-    let updated = ""
-    let expires = ""
-    let statuses: Vec<str> = []
-    let nss: Vec<str> = []
-    let dnssec = false
-    for line in raw_text.lines() {
-        let t = line.trim()
-        if t.len() == 0 || t.starts_with("%") || t.starts_with("#") || t.starts_with(">>>") {
-            continue
-        }
-        let colon = t.find(":") catch { NotFound => continue }
-        let k = opendomain.core.to_lower_ascii(t[0..colon].trim())
-        let v = t[(colon + 1)..t.len()].trim()
-        if v.len() == 0 { continue }
-        if (k == "registrar" || k == "sponsoring registrar" || k == "registrar name") && registrar.len() == 0 {
-            registrar = v
-        } else if (k == "creation date" || k == "created" || k == "created on" || k == "registration time" || k == "activation") && created.len() == 0 {
-            created = v
-        } else if (k == "updated date" || k == "last updated" || k == "changed") && updated.len() == 0 {
-            updated = v
-        } else if (k == "registry expiry date" || k == "expiration date" || k == "expires on" || k == "expiry date" || k == "paid-till" || k == "expiration time") && expires.len() == 0 {
-            expires = v
-        } else if k == "domain status" || k == "status" {
-            let st_tok = v.split(" ")[0].clone()
-            if !statuses.contains(st_tok) { statuses.push(st_tok) }
-        } else if k == "name server" || k == "nserver" || k == "nameserver" {
-            let ns_tok = opendomain.core.to_lower_ascii(v.split(" ")[0])
-            if ns_tok.len() > 0 && !nss.contains(ns_tok) { nss.push(ns_tok) }
-        } else if k == "dnssec" {
-            let vl = opendomain.core.to_lower_ascii(v)
-            if vl.starts_with("signed") { dnssec = true }
-        }
-    }
+
+    let norm_epp = normalize_epp_list(raw_statuses)
     let age: i64 = if parse_iso_date_days(created) is .Some(cd) { now_days - cd } else { -1 }
     let rem: i64 = if parse_iso_date_days(expires) is .Some(ed) { ed - now_days } else { -1 }
+    let ph = compute_phase(true, false, "", norm_epp.clone(), expires, psl.tld, now_days)
+    let st_label = if ph.key == "active" || ph.key == "expiring" { "registered" } else { ph.key.clone() }
     let summary_len = if raw_text.len() > 400 { 400 } else { raw_text.len() }
     let safe_cut = raw_text.floor_char_boundary(summary_len)
     opendomain.types.RdapResult {
-        domain: domain.clone(),
+        domain: want_dom,
         source: "whois",
         available: false,
-        status_label: "registered",
+        reserved: false,
+        reserved_reason: "",
+        status_label: st_label,
+        phase: ph,
         registrar: registrar,
         created_at: created,
         updated_at: updated,
         expires_at: expires,
         age_days: age,
         days_until_expiry: rem,
-        epp_statuses: statuses,
+        epp_statuses: norm_epp,
         nameservers: nss,
         dnssec_signed: dnssec,
         raw_summary: raw_text[0..safe_cut].clone(),
@@ -271,7 +703,6 @@ pub fn parse_whois_text(domain: str, raw_text: str, now_days: i64) -> opendomain
 }
 
 pub fn whois_tcp_query(server_host: str, query_str: str) -> str needs { http.Client, std.sys.Net } fails { std.sys.IoError, std.Malformed } {
-    // Resolve WHOIS server IPv4 via pure Blood DoH (no libc getaddrinfo needed)
     let ips = opendomain.dns.query_values(server_host, "A", "cloudflare")
     if ips.len() == 0 {
         fail std.Malformed { at: 0 }
@@ -298,16 +729,40 @@ pub fn whois_tcp_query(server_host: str, query_str: str) -> str needs { http.Cli
     out.to_str() catch { std.Malformed { .. } => "" }
 }
 
-pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult needs { http.Client, std.sys.Net } {
+pub fn rdap_base_for_tld(tld: str, boot: Map<str, str>) -> str {
+    let t = opendomain.core.to_lower_ascii(tld.trim())
+    // Extract final TLD label for second-level suffixes like co.uk -> uk
+    let last = if t.contains(".") {
+        let parts = t.split(".")
+        parts[parts.len() - 1].clone()
+    } else {
+        t.clone()
+    }
+    if boot.lookup_str(last) is .Some(u) {
+        return u
+    }
+    let info = opendomain.core.tld_info(t)
+    if info.rdap_url.len() > 0 {
+        return if info.rdap_url.ends_with("/") {
+            info.rdap_url[0..(info.rdap_url.len() - 1)].clone()
+        } else {
+            info.rdap_url
+        }
+    }
+    ""
+}
+
+pub fn lookup_with_boot(domain_in: str, now_days: i64, boot: Map<str, str>) -> opendomain.types.RdapResult needs { http.Client, std.sys.Net } {
     let psl = opendomain.core.split_psl(domain_in)
     let domain = if psl.apex.len() > 0 { psl.apex } else { opendomain.core.domain_to_ascii(domain_in) }
     let tinfo = opendomain.core.tld_info(psl.tld)
-    // 1. Try RDAP first when endpoint exists
-    if tinfo.rdap_url.len() > 0 {
-        let base = if tinfo.rdap_url.ends_with("/") { tinfo.rdap_url } else { "${tinfo.rdap_url}/" }
-        let url = "${base}domain/${opendomain.core.url_encode_query(domain)}"
+    let rdap_base = rdap_base_for_tld(psl.tld, boot)
+
+    // 1. Try authoritative RDAP first when endpoint exists
+    if rdap_base.len() > 0 {
+        let url = "$rdap_base/domain/${opendomain.core.url_encode_query(domain)}"
         let opts = http.RequestOptions {
-            headers: [("Accept", "application/rdap+json, application/json"), ("User-Agent", "opendomain/0.1.0")],
+            headers: [("Accept", "application/rdap+json, application/json"), ("User-Agent", "opendomain/0.2.0")],
             timeout: .Some(http.ClientTimeout { connect_ms: 5_000, headers_ms: 8_000, total_ms: 10_000, idle_ms: 8_000 }),
         }
         let req = http.ClientRequest.get(url).with_options(opts) catch {
@@ -316,11 +771,16 @@ pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult need
         let rdap_try: Option<opendomain.types.RdapResult> = try {
             let resp = http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 4u32 })?
             if resp.status == 404u16 {
+                let res_info = opendomain.reserved.check_domain(domain)
+                let ph = compute_phase(false, res_info.reserved, res_info.reason, [], "", psl.tld, now_days)
                 .Some(opendomain.types.RdapResult {
                     domain: domain.clone(),
                     source: "rdap",
-                    available: true,
-                    status_label: "available",
+                    available: !res_info.reserved,
+                    reserved: res_info.reserved,
+                    reserved_reason: res_info.reason,
+                    status_label: if res_info.reserved { "reserved" } else { "available" },
+                    phase: ph,
                     registrar: "",
                     created_at: "",
                     updated_at: "",
@@ -336,7 +796,12 @@ pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult need
             } else if resp.status >= 200u16 && resp.status < 300u16 {
                 let txt = resp.text() catch { _ => "" }
                 if txt.len() > 0 {
-                    .Some(parse_rdap_json(domain, txt, now_days))
+                    let parsed = parse_rdap_json(domain, txt, now_days)
+                    if parsed.status_label != "unknown" {
+                        .Some(parsed)
+                    } else {
+                        .None
+                    }
                 } else {
                     .None
                 }
@@ -350,6 +815,7 @@ pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult need
             return res
         }
     }
+
     // 2. Fallback to raw WHOIS port 43
     if tinfo.whois_server.len() > 0 {
         let raw_opt: Option<str> = try {
@@ -363,18 +829,26 @@ pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult need
             }
         }
     }
-    // 3. Final fallback: DNS NS/SOA heuristic
+
+    // 3. Final fallback: DNS NS delegation + ICANN Spec 5 reserved check
     let ns_res = opendomain.dns.query(domain, "NS", "cloudflare")
     if ns_res.status == 0 && ns_res.answers.len() > 0 {
         let nss: Vec<str> = []
         for a in ns_res.answers {
-            if a.rtype == "NS" { nss.push(a.data.clone()) }
+            if a.rtype == "NS" {
+                let h = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(a.data))
+                if h.len() > 0 && !nss.contains(h) { nss.push(h) }
+            }
         }
+        let ph = compute_phase(true, false, "", [], "", psl.tld, now_days)
         return opendomain.types.RdapResult {
             domain: domain,
             source: "dns-fallback",
             available: false,
+            reserved: false,
+            reserved_reason: "",
             status_label: "registered",
+            phase: ph,
             registrar: "",
             created_at: "",
             updated_at: "",
@@ -388,11 +862,40 @@ pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult need
             error: "",
         }
     }
+    let res_info = opendomain.reserved.check_domain(domain)
+    if res_info.reserved {
+        let ph_r = compute_phase(false, true, res_info.reason, [], "", psl.tld, now_days)
+        return opendomain.types.RdapResult {
+            domain: domain,
+            source: "registry-rules",
+            available: false,
+            reserved: true,
+            reserved_reason: res_info.reason,
+            status_label: "reserved",
+            phase: ph_r,
+            registrar: "",
+            created_at: "",
+            updated_at: "",
+            expires_at: "",
+            age_days: -1,
+            days_until_expiry: -1,
+            epp_statuses: [],
+            nameservers: [],
+            dnssec_signed: false,
+            raw_summary: "Reserved by ICANN Specification 5",
+            error: "",
+        }
+    }
+    let is_nx = ns_res.status == 3
+    let ph_f = compute_phase(!is_nx, false, "", [], "", psl.tld, now_days)
     opendomain.types.RdapResult {
         domain: domain,
         source: "dns-fallback",
-        available: ns_res.status == 3,
-        status_label: if ns_res.status == 3 { "likely-available" } else { "unknown" },
+        available: is_nx,
+        reserved: false,
+        reserved_reason: "",
+        status_label: if is_nx { "likely-available" } else { "unknown" },
+        phase: ph_f,
         registrar: "",
         created_at: "",
         updated_at: "",
@@ -403,14 +906,25 @@ pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult need
         nameservers: [],
         dnssec_signed: false,
         raw_summary: "RDAP/WHOIS unreachable; DNS returned ${ns_res.status_name}",
-        error: if ns_res.status == 3 { "" } else { "RDAP and WHOIS unavailable" },
+        error: if is_nx { "" } else { "RDAP and WHOIS unavailable" },
     }
 }
 
-pub fn check_bulk(domains: Vec<str>, now_days: i64) -> opendomain.types.BulkCheckResult needs { http.Client, std.sys.Net } {
+pub fn lookup_in(domain_in: str, now_days: i64, cdir: str) -> opendomain.types.RdapResult needs { http.Client, std.sys.Net, std.sys.Fs } {
+    let boot = load_rdap_bootstrap_in(cdir, now_days)
+    lookup_with_boot(domain_in, now_days, boot)
+}
+
+pub fn lookup(domain_in: str, now_days: i64) -> opendomain.types.RdapResult needs { http.Client, std.sys.Net, std.sys.Fs, std.sys.Env } {
+    lookup_in(domain_in, now_days, cache_dir())
+}
+
+pub fn check_bulk_in(domains: Vec<str>, now_days: i64, cdir: str) -> opendomain.types.BulkCheckResult needs { http.Client, std.sys.Net, std.sys.Fs } {
+    let boot = load_rdap_bootstrap_in(cdir, now_days)
     let items: Vec<opendomain.types.BulkCheckItem> = []
     let avail: u64 = 0
     let reg: u64 = 0
+    let resv: u64 = 0
     let unk: u64 = 0
     for d in domains {
         let norm = opendomain.core.domain_to_ascii(d)
@@ -419,15 +933,20 @@ pub fn check_bulk(domains: Vec<str>, now_days: i64) -> opendomain.types.BulkChec
             items.push(opendomain.types.BulkCheckItem {
                 domain: d.clone(),
                 available: false,
+                reserved: false,
                 status: "invalid",
                 source: "validator",
+                registrar: "",
                 expires_at: "",
+                note: "Invalid domain syntax",
                 error: "Invalid domain syntax",
             })
             continue
         }
-        let r = lookup(norm, now_days)
-        if r.error.len() > 0 && r.status_label == "unknown" {
+        let r = lookup_with_boot(norm, now_days, boot.clone())
+        if r.reserved {
+            resv += 1
+        } else if r.error.len() > 0 && r.status_label == "unknown" {
             unk += 1
         } else if r.available {
             avail += 1
@@ -437,9 +956,12 @@ pub fn check_bulk(domains: Vec<str>, now_days: i64) -> opendomain.types.BulkChec
         items.push(opendomain.types.BulkCheckItem {
             domain: r.domain,
             available: r.available,
+            reserved: r.reserved,
             status: r.status_label,
             source: r.source,
+            registrar: r.registrar,
             expires_at: r.expires_at,
+            note: if r.reserved { r.reserved_reason } else { r.phase.label },
             error: r.error,
         })
     }
@@ -447,37 +969,12 @@ pub fn check_bulk(domains: Vec<str>, now_days: i64) -> opendomain.types.BulkChec
         total: items.len(),
         available_count: avail,
         registered_count: reg,
+        reserved_count: resv,
         unknown_count: unk,
         items: items,
     }
 }
 
-pub fn dotdb_matrix(keyword_in: str, tlds_in: Vec<str>, now_days: i64) -> opendomain.types.DotDbResult needs { http.Client, std.sys.Net } {
-    let kw = opendomain.core.normalize_domain(keyword_in)
-    // If user passed foo.com, extract the SLD
-    let sld = if kw.contains(".") { opendomain.core.split_psl(kw).sld } else { kw }
-    let tlds = if tlds_in.len() > 0 { tlds_in } else { opendomain.core.default_dotdb_tlds() }
-    let domains: Vec<str> = []
-    for t in tlds {
-        domains.push("$sld.$t")
-    }
-    let bulk = check_bulk(domains, now_days)
-    let taken: Vec<str> = []
-    let avail: Vec<str> = []
-    for it in bulk.items {
-        if it.available {
-            avail.push(it.domain.clone())
-        } else if it.status != "unknown" && it.status != "invalid" {
-            taken.push(it.domain.clone())
-        }
-    }
-    opendomain.types.DotDbResult {
-        keyword: sld,
-        checked_tlds: bulk.total,
-        taken_count: taken.len(),
-        available_count: avail.len(),
-        taken: taken,
-        available: avail,
-        items: bulk.items,
-    }
+pub fn check_bulk(domains: Vec<str>, now_days: i64) -> opendomain.types.BulkCheckResult needs { http.Client, std.sys.Net, std.sys.Fs, std.sys.Env } {
+    check_bulk_in(domains, now_days, cache_dir())
 }

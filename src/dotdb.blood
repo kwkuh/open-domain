@@ -1,0 +1,761 @@
+namespace opendomain.dotdb
+
+// Calibrated Cross-TLD DotDB Engine in pure Blood (ported from dotdb-mini).
+// Scans ALL ~2,400 extensions (IANA TLDs incl. xn-- Unicode TLDs + Mozilla PSL
+// ICANN second-level suffixes) + automatic domain hacks, using concurrent
+// batched DoH (`http.Client.execute_all`) with all 6 anti-false-positive rules:
+//   1. ICANN Spec 5 reserved classification (never false "available")
+//   2. Dual-provider SERVFAIL reconfirmation + broken-suffix canary (gov.as, mil.st)
+//   3. NODATA -> A record + per-TLD wildcard IP fingerprint canary (.ph, .ws, .vg)
+//   4. Flaky timeout retry wave
+//   5. Targeted RDAP Phase 2 confirmation on priority + SLD2 + unknown domains
+//      with strict exact-ldhName matching (never blasts RDAP to all 2,400 TLDs)
+//   6. Automatic domain hacks (e.g. santai -> sant.ai, wafast -> wafa.st)
+
+pub fn priority_tlds() -> Vec<str> {
+    [
+        "com", "net", "org", "io", "ai", "id", "co", "dev", "app", "xyz",
+        "me", "us", "es", "it", "in", "is", "ly", "se", "re", "de",
+        "be", "at", "nl", "fr", "uk", "ng", "gs", "ws", "to", "so",
+        "la", "sh", "ch", "st", "gg", "im", "li", "lu", "ac", "sc",
+        "tv", "cc", "fm", "am", "gy", "ky", "py", "sy", "pw", "nu",
+        "tt", "lt", "mp", "et", "do", "ga", "ge", "ht", "rs", "sk",
+        "ss", "uy", "ve", "vc", "ph", "my", "sg", "jp", "kr", "tw",
+        "hk", "cn", "th", "vn", "au", "nz", "ca", "mx", "br", "ar",
+        "cl", "pe", "eu", "pl", "cz", "fi", "dk", "no", "ie", "pt",
+        "gr", "tr", "ua", "za", "ke", "one", "ing", "ink", "ist", "day",
+        "top", "win", "site", "store", "shop", "life", "live", "zone", "link", "land",
+        "page", "cash", "cloud", "club", "news", "tech", "online", "fun", "pro", "info",
+    ]
+}
+
+priv fn is_sld_prefix(p: str) -> bool {
+    match p {
+        "com" | "net" | "org" | "co" | "biz" | "info" | "web" | "my" | "pp"
+        | "id" | "in" | "ne" | "or" | "gen" | "ind" | "nom" | "name" | "tv"
+        | "shop" | "store" | "blog" | "online" | "pro" | "art" | "firm"
+        | "gov" | "edu" | "ac" | "sch" | "mil" | "res" | "adv" | "radio" => true
+        _ => false
+    }
+}
+
+priv fn default_sld2() -> Vec<str> {
+    [
+        "co.uk", "com.au", "co.id", "com.br", "com.cn", "co.jp", "co.nz",
+        "my.id", "web.id", "biz.id", "or.id", "ac.id", "sch.id",
+        "co.in", "com.sg", "com.my", "com.tw", "com.hk", "co.kr",
+        "com.mx", "com.ar", "com.tr", "co.za", "com.vn", "co.th",
+        "pp.ua", "com.de", "co.com",
+    ]
+}
+
+priv fn is_ascii_tld_chars(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '.' || b == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn order_by_priority(all_tlds: Vec<str>) -> Vec<str> {
+    let avail: Set<str> = std.Set.new()
+    for t in all_tlds { avail.insert(t.clone()) }
+    let prio = priority_tlds()
+    let seen: Set<str> = std.Set.new()
+    let out: Vec<str> = []
+    for p in prio {
+        if avail.contains_str(p) && !seen.contains_str(p) {
+            seen.insert(p.clone())
+            out.push(p.clone())
+        }
+    }
+    for t in all_tlds {
+        if !seen.contains_str(t) {
+            seen.insert(t.clone())
+            out.push(t.clone())
+        }
+    }
+    out
+}
+
+pub fn load_iana_tlds_in(cdir: str, now_days: i64) -> Vec<str> needs { http.Client, std.sys.Fs } {
+    let raw_opt = opendomain.rdap.read_cached_file_in(cdir, "tlds-cache.txt", 7, now_days)
+    let raw = if raw_opt is .Some(c) {
+        c
+    } else {
+        let opts = http.RequestOptions {
+            headers: [("User-Agent", "opendomain/0.2.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 5_000, headers_ms: 8_000, total_ms: 12_000, idle_ms: 8_000 }),
+        }
+        let fetched: Option<str> = try {
+            let resp = http.Client.get("https://data.iana.org/TLD/tlds-alpha-by-domain.txt", opts)?
+            if resp.status >= 200u16 && resp.status < 300u16 {
+                .Some(resp.text()?)
+            } else {
+                .None
+            }
+        } catch {
+            _ => .None
+        }
+        if fetched is .Some(txt) {
+            let lines: Vec<str> = []
+            for line in txt.lines() {
+                let l = opendomain.core.to_lower_ascii(line.trim())
+                if l.len() > 0 && !l.starts_with("#") { lines.push(l) }
+            }
+            if lines.len() > 500 {
+                let joined = std.text.join(lines, "\n")
+                opendomain.rdap.write_cached_file_in(cdir, "tlds-cache.txt", joined)
+                joined
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+    }
+    if raw.len() == 0 {
+        return priority_tlds()
+    }
+    let all: Vec<str> = []
+    for line in raw.lines() {
+        let l = opendomain.core.to_lower_ascii(line.trim())
+        if l.len() > 0 && !l.starts_with("#") { all.push(l) }
+    }
+    if all.len() > 100 {
+        order_by_priority(all)
+    } else {
+        priority_tlds()
+    }
+}
+
+pub fn load_psl_sld2_in(cdir: str, now_days: i64) -> Vec<str> needs { http.Client, std.sys.Fs } {
+    let raw_opt = opendomain.rdap.read_cached_file_in(cdir, "psl-cache.txt", 7, now_days)
+    let raw = if raw_opt is .Some(c) {
+        c
+    } else {
+        let opts = http.RequestOptions {
+            headers: [("User-Agent", "opendomain/0.2.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 6_000, headers_ms: 12_000, total_ms: 20_000, idle_ms: 12_000 }),
+        }
+        let fetched: Option<str> = try {
+            let resp = http.Client.get("https://publicsuffix.org/list/public_suffix_list.dat", opts)?
+            if resp.status >= 200u16 && resp.status < 300u16 {
+                .Some(resp.text()?)
+            } else {
+                .None
+            }
+        } catch {
+            _ => .None
+        }
+        if fetched is .Some(txt) {
+            if txt.len() > 20_000 {
+                opendomain.rdap.write_cached_file_in(cdir, "psl-cache.txt", txt)
+            }
+            txt
+        } else {
+            ""
+        }
+    }
+    if raw.len() == 0 {
+        return default_sld2()
+    }
+    let out: Vec<str> = []
+    let seen: Set<str> = std.Set.new()
+    let icann = true
+    for line in raw.lines() {
+        let l = opendomain.core.to_lower_ascii(line.trim())
+        if l.starts_with("// ===begin private") { icann = false }
+        if !icann || l.len() == 0 || l.starts_with("//") || l.starts_with("!") || l.starts_with("*") {
+            continue
+        }
+        let parts = l.split(".")
+        if parts.len() == 2 && is_ascii_tld_chars(l) && is_sld_prefix(parts[0]) {
+            if !seen.contains_str(l) {
+                seen.insert(l.clone())
+                out.push(l)
+            }
+        }
+    }
+    let extras: Vec<str> = ["pp.ua", "com.de", "co.com"]
+    for ex in extras {
+        if !seen.contains_str(ex) {
+            seen.insert(ex.clone())
+            out.push(ex.clone())
+        }
+    }
+    if out.len() > 100 { out } else { default_sld2() }
+}
+
+priv fn normalize_keyword(q: str) -> str {
+    let low = opendomain.core.to_lower_ascii(q.trim())
+    // If user passed "santai.com", extract SLD
+    let base = if low.contains(".") {
+        opendomain.core.split_psl(low).sld
+    } else {
+        low
+    }
+    let out = std.bytes.Bytes.with_capacity(base.len())
+    for i in 0..base.len() {
+        let b = base.byte(i)
+        if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-' {
+            out.push_byte(b)
+        }
+    }
+    let s = out.to_str() catch { std.Malformed { .. } => "" }
+    // Trim leading/trailing hyphens and clamp to 63 chars
+    let start: u64 = 0
+    while start < s.len() && s.byte(start) == '-' { start += 1 }
+    let end = s.len()
+    while end > start && s.byte(end - 1) == '-' { end -= 1 }
+    let trimmed = s[start..end].clone()
+    if trimmed.len() > 63 { trimmed[0..63].clone() } else { trimmed }
+}
+
+priv struct TargetEntry {
+    pub domain: str
+    pub sld: str
+    pub tld: str
+    pub hack: bool
+    pub reserved: bool
+    pub reserved_reason: str
+}
+
+priv struct DohOutcome {
+    pub status: str      // "taken" | "available" | "nodata" | "servfail" | "unknown"
+    pub note: str
+}
+
+priv fn build_doh_req(domain: str, rtype: str, use_google: bool) -> http.ClientRequest {
+    let base = if use_google { "https://dns.google/resolve" } else { "https://cloudflare-dns.com/dns-query" }
+    let url = "$base?name=${opendomain.core.url_encode_query(domain)}&type=$rtype"
+    let opts = http.RequestOptions {
+        headers: [("Accept", "application/dns-json"), ("User-Agent", "opendomain/0.2.0")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 7_000, idle_ms: 5_000 }),
+    }
+    http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) }
+}
+
+priv fn classify_ns_response(domain: str, body: str) -> DohOutcome {
+    let qr = opendomain.dns.parse_doh_json(domain, "NS", "doh", body, 0)
+    if qr.error.len() > 0 {
+        return DohOutcome { status: "unknown", note: "parse error" }
+    }
+    if qr.status == 3 {
+        return DohOutcome { status: "available", note: "NXDOMAIN" }
+    }
+    if qr.status == 0 {
+        let has_ns = false
+        for a in qr.answers {
+            if a.rtype == "NS" { has_ns = true; break }
+        }
+        if has_ns {
+            return DohOutcome { status: "taken", note: "NS delegation" }
+        }
+        return DohOutcome { status: "nodata", note: "NODATA" }
+    }
+    if qr.status == 2 {
+        return DohOutcome { status: "servfail", note: "SERVFAIL" }
+    }
+    DohOutcome { status: "unknown", note: "dns status ${qr.status}" }
+}
+
+priv fn parse_a_ips(domain: str, body: str) -> Vec<str> {
+    let qr = opendomain.dns.parse_doh_json(domain, "A", "doh", body, 0)
+    if qr.status != 0 { return [] }
+    let ips: Vec<str> = []
+    for a in qr.answers {
+        if a.rtype == "A" && !ips.contains(a.data) {
+            ips.push(a.data.clone())
+        }
+    }
+    ips.sort()
+    ips
+}
+
+priv fn run_doh_ns_batch(domains: Vec<str>, flip_provider: bool, max_in_flight: u64) -> Vec<DohOutcome> needs { http.Client } {
+    let out: Vec<DohOutcome> = []
+    let n = domains.len()
+    let chunk_size: u64 = 240
+    let start: u64 = 0
+    while start < n {
+        let end = if start + chunk_size < n { start + chunk_size } else { n }
+        let reqs: Vec<http.ClientRequest> = []
+        for i in start..end {
+            let use_google = ((i % 2) == 0) != flip_provider
+            reqs.push(build_doh_req(domains[i], "NS", use_google))
+        }
+        let resps = http.Client.execute_all(reqs.view_of(), max_in_flight)
+        for j in 0..resps.len() {
+            let dom = domains[start + j]
+            let outcome = match resps[j] {
+                std.Result.Ok { value } => {
+                    if value.status >= 200u16 && value.status < 300u16 {
+                        let txt = value.text() catch { _ => "" }
+                        if txt.len() > 0 { classify_ns_response(dom, txt) }
+                        else { DohOutcome { status: "unknown", note: "empty body" } }
+                    } else {
+                        DohOutcome { status: "unknown", note: "http ${value.status}" }
+                    }
+                }
+                std.Result.Err { .. } => DohOutcome { status: "unknown", note: "timeout" }
+            }
+            out.push(outcome)
+        }
+        start = end
+    }
+    out
+}
+
+priv fn run_doh_a_batch(domains: Vec<str>, max_in_flight: u64) -> Vec<Vec<str>> needs { http.Client } {
+    let out: Vec<Vec<str>> = []
+    if domains.len() == 0 { return out }
+    let reqs: Vec<http.ClientRequest> = []
+    for d in domains {
+        reqs.push(build_doh_req(d, "A", true))
+    }
+    let resps = http.Client.execute_all(reqs.view_of(), max_in_flight)
+    for i in 0..resps.len() {
+        let ips = match resps[i] {
+            std.Result.Ok { value } => {
+                if value.status >= 200u16 && value.status < 300u16 {
+                    let txt = value.text() catch { _ => "" }
+                    parse_a_ips(domains[i], txt)
+                } else {
+                    []
+                }
+            }
+            std.Result.Err { .. } => []
+        }
+        out.push(ips)
+    }
+    out
+}
+
+priv fn detect_hacks(keyword: str, tlds: Vec<str>) -> Vec<TargetEntry> {
+    let out: Vec<TargetEntry> = []
+    let seen: Set<str> = std.Set.new()
+    for t in tlds {
+        if keyword.len() > t.len() && keyword.ends_with(t) {
+            let raw_sld = keyword[0..(keyword.len() - t.len())].clone()
+            let end = raw_sld.len()
+            while end > 0 && raw_sld.byte(end - 1) == '-' { end -= 1 }
+            if end >= 1 {
+                let sld = raw_sld[0..end].clone()
+                let dom = "$sld.$t"
+                if !seen.contains_str(dom) {
+                    seen.insert(dom.clone())
+                    let ri = opendomain.reserved.check_sld_tld(sld, t)
+                    out.push(TargetEntry {
+                        domain: dom,
+                        sld: sld,
+                        tld: t.clone(),
+                        hack: true,
+                        reserved: ri.reserved,
+                        reserved_reason: ri.reason,
+                    })
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn extract_rdap_ldh(body: str) -> (str, u64) {
+    let raw = std.bytes.of_str(body)
+    try {
+        let cur = std.json.Cursor.new(raw)
+        let err_c = cur.u64_or("errorCode", 0)?
+        let ldh = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(cur.str_or("ldhName", "")?))
+        (ldh, err_c)
+    } catch {
+        std.json.Bad { .. } => ("", 0)
+    }
+}
+
+// Run calibrated DotDB scan!
+// mode: "all" (~2,400 IANA + PSL SLD2), "fast" (~148 priority + top SLD2), or "custom" (tlds_in)
+pub fn scan_in(
+    keyword_in: str,
+    mode_in: str,
+    custom_tlds: Vec<str>,
+    verify_rdap: bool,
+    now_days: i64,
+    cdir: str,
+) -> opendomain.types.DotDbResult needs { http.Client, std.sys.Fs } {
+    let t0 = std.perf.now_ns()
+    let kw = normalize_keyword(keyword_in)
+    if kw.len() == 0 {
+        return opendomain.types.DotDbResult {
+            keyword: "",
+            mode: mode_in.clone(),
+            checked_tlds: 0,
+            taken_count: 0,
+            available_count: 0,
+            reserved_count: 0,
+            unknown_count: 0,
+            rdap_confirmed_count: 0,
+            elapsed_ms: 0,
+            taken: [],
+            available: [],
+            reserved: [],
+            unknown: [],
+            hacks: [],
+            items: [],
+        }
+    }
+
+    let mode = if custom_tlds.len() > 0 {
+        "custom"
+    } else if opendomain.core.to_lower_ascii(mode_in) == "fast" || opendomain.core.to_lower_ascii(mode_in) == "top" {
+        "fast"
+    } else {
+        "all"
+    }
+
+    let iana_tlds = if mode == "custom" {
+        custom_tlds.clone()
+    } else if mode == "fast" {
+        priority_tlds()
+    } else {
+        load_iana_tlds_in(cdir, now_days)
+    }
+
+    let sld2_list: Vec<str> = if mode == "custom" {
+        []
+    } else if mode == "fast" {
+        default_sld2()
+    } else {
+        load_psl_sld2_in(cdir, now_days)
+    }
+
+    // Build unified target list (primary extensions + automatic domain hacks)
+    let targets: Vec<TargetEntry> = []
+    let seen_ext: Set<str> = std.Set.new()
+    for t in iana_tlds {
+        let clean_t = opendomain.core.to_lower_ascii(t.trim())
+        if clean_t.len() == 0 || seen_ext.contains_str(clean_t) { continue }
+        seen_ext.insert(clean_t.clone())
+        let ri = opendomain.reserved.check_sld_tld(kw, clean_t)
+        targets.push(TargetEntry {
+            domain: "$kw.$clean_t",
+            sld: kw.clone(),
+            tld: clean_t,
+            hack: false,
+            reserved: ri.reserved,
+            reserved_reason: ri.reason,
+        })
+    }
+    for s2 in sld2_list {
+        if seen_ext.contains_str(s2) { continue }
+        seen_ext.insert(s2.clone())
+        let ri = opendomain.reserved.check_sld_tld(kw, s2)
+        targets.push(TargetEntry {
+            domain: "$kw.$s2",
+            sld: kw.clone(),
+            tld: s2.clone(),
+            hack: false,
+            reserved: ri.reserved,
+            reserved_reason: ri.reason,
+        })
+    }
+    let hack_tlds = if mode == "custom" { priority_tlds() } else { iana_tlds.clone() }
+    let hacks_targets = detect_hacks(kw, hack_tlds)
+    for ht in hacks_targets {
+        targets.push(ht.clone())
+    }
+
+    // Wave 1: concurrent batched DoH NS delegation scan
+    let all_domains: Vec<str> = []
+    for t in targets { all_domains.push(t.domain.clone()) }
+    let wave1 = run_doh_ns_batch(all_domains, false, 96u64)
+
+    let statuses: Vec<str> = []
+    let sources: Vec<str> = []
+    let notes: Vec<str> = []
+    let need_confirm_idx: Vec<u64> = []
+    let need_confirm_dom: Vec<str> = []
+
+    for i in 0..targets.len() {
+        let o = wave1[i].clone()
+        statuses.push(o.status.clone())
+        sources.push("doh-ns")
+        notes.push(o.note.clone())
+        if o.status == "servfail" || o.status == "unknown" {
+            need_confirm_idx.push(i)
+            need_confirm_dom.push(targets[i].domain.clone())
+        }
+    }
+
+    // Wave 2: Dual-provider confirmation for SERVFAIL & flaky unknowns (alternate Cloudflare <-> Google)
+    if need_confirm_idx.len() > 0 {
+        let wave2 = run_doh_ns_batch(need_confirm_dom, true, 40u64)
+        let double_sf_idx: Vec<u64> = []
+        let broken_tlds: Vec<str> = []
+        let broken_canaries: Vec<str> = []
+
+        for k in 0..need_confirm_idx.len() {
+            let idx = need_confirm_idx[k]
+            let prev = statuses[idx].clone()
+            let b = wave2[k].clone()
+            if b.status == "taken" || b.status == "available" || b.status == "nodata" {
+                statuses[idx] = b.status
+                notes[idx] = b.note
+            } else if prev == "servfail" && b.status == "servfail" {
+                double_sf_idx.push(idx)
+                let tld = targets[idx].tld.clone()
+                if !broken_tlds.contains(tld) {
+                    broken_tlds.push(tld.clone())
+                    broken_canaries.push("zq7k4m9p2x.$tld")
+                }
+            } else {
+                statuses[idx] = "unknown"
+                notes[idx] = b.note
+            }
+        }
+
+        // Check per-TLD broken-suffix canary (gov.as, mil.st, biz.mv return SERVFAIL for ALL names)
+        if double_sf_idx.len() > 0 {
+            let canary_res = run_doh_ns_batch(broken_canaries, false, 32u64)
+            let broken_set: Set<str> = std.Set.new()
+            for j in 0..broken_tlds.len() {
+                if canary_res[j].status == "servfail" {
+                    broken_set.insert(broken_tlds[j].clone())
+                }
+            }
+            let third_idx: Vec<u64> = []
+            let third_dom: Vec<str> = []
+            for idx in double_sf_idx {
+                if broken_set.contains_str(targets[idx].tld) {
+                    statuses[idx] = "available"
+                    notes[idx] = "broken suffix zone (SERVFAIL for all names)"
+                } else {
+                    third_idx.push(idx)
+                    third_dom.push(targets[idx].domain.clone())
+                }
+            }
+            // Third confirmation before declaring SERVFAIL = taken
+            if third_idx.len() > 0 {
+                let wave3 = run_doh_ns_batch(third_dom, false, 24u64)
+                for j in 0..third_idx.len() {
+                    let idx = third_idx[j]
+                    let c = wave3[j].clone()
+                    if c.status == "available" || c.status == "taken" {
+                        statuses[idx] = c.status
+                        notes[idx] = c.note
+                    } else {
+                        statuses[idx] = "taken"
+                        notes[idx] = "broken NS (SERVFAIL)"
+                    }
+                }
+            }
+        }
+    }
+
+    // Wave 3: NODATA resolution via A record + per-TLD wildcard IP fingerprint canary
+    let nodata_idx: Vec<u64> = []
+    let nodata_dom: Vec<str> = []
+    let wc_tlds: Vec<str> = []
+    let wc_canaries: Vec<str> = []
+    for i in 0..targets.len() {
+        if statuses[i] == "nodata" {
+            nodata_idx.push(i)
+            nodata_dom.push(targets[i].domain.clone())
+            let tld = targets[i].tld.clone()
+            if !wc_tlds.contains(tld) {
+                wc_tlds.push(tld.clone())
+                wc_canaries.push("zq9m2k5v8r.$tld")
+            }
+        }
+    }
+    if nodata_idx.len() > 0 {
+        let dom_ips = run_doh_a_batch(nodata_dom, 40u64)
+        let canary_ips = run_doh_a_batch(wc_canaries, 32u64)
+        let canary_map: Map<str, str> = std.Map.new()
+        for j in 0..wc_tlds.len() {
+            canary_map.insert(wc_tlds[j].clone(), std.text.join(canary_ips[j].clone(), ","))
+        }
+        for k in 0..nodata_idx.len() {
+            let idx = nodata_idx[k]
+            let ips = dom_ips[k].clone()
+            let tld = targets[idx].tld.clone()
+            let wc_sig = canary_map.lookup_str(tld).unwrap_or("")
+            if ips.len() == 0 {
+                statuses[idx] = "unknown"
+                notes[idx] = "NODATA"
+            } else if wc_sig.len() == 0 {
+                statuses[idx] = "taken"
+                sources[idx] = "doh-a"
+                notes[idx] = "via A record"
+            } else {
+                let d_sig = std.text.join(ips, ",")
+                if d_sig == wc_sig {
+                    statuses[idx] = "available"
+                    notes[idx] = "TLD wildcard answer"
+                } else {
+                    statuses[idx] = "taken"
+                    sources[idx] = "doh-a"
+                    notes[idx] = "IP differs from TLD wildcard"
+                }
+            }
+        }
+    }
+
+    // Apply ICANN Spec 5 reserved rule before Phase 2 RDAP (no need to query RDAP for reserved names)
+    for i in 0..targets.len() {
+        if targets[i].reserved && statuses[i] == "available" {
+            statuses[i] = "reserved"
+            sources[i] = "registry-rules"
+            notes[i] = targets[i].reserved_reason.clone()
+        }
+    }
+
+    // Phase 2: Targeted RDAP verification for priority TLDs + SLD2 + unknown results
+    // Catches registered domains with no nameservers set (parked at registrar) without triggering 429 storms.
+    let rdap_confirmed: u64 = 0
+    if verify_rdap {
+        let boot = opendomain.rdap.load_rdap_bootstrap_in(cdir, now_days)
+        let prio_set: Set<str> = std.Set.new()
+        for p in priority_tlds() { prio_set.insert(p.clone()) }
+        for s2 in default_sld2() { prio_set.insert(s2.clone()) }
+
+        let rdap_idx: Vec<u64> = []
+        let rdap_reqs: Vec<http.ClientRequest> = []
+        for i in 0..targets.len() {
+            let st = statuses[i].clone()
+            if st != "available" && st != "unknown" { continue }
+            let tld = targets[i].tld.clone()
+            let is_priority = prio_set.contains_str(tld) || targets[i].hack || st == "unknown" || mode == "custom"
+            if !is_priority { continue }
+            let base = opendomain.rdap.rdap_base_for_tld(tld, boot.clone())
+            if base.len() == 0 { continue }
+            let url = "$base/domain/${opendomain.core.url_encode_query(targets[i].domain)}"
+            let opts = http.RequestOptions {
+                headers: [("Accept", "application/rdap+json, application/json"), ("User-Agent", "opendomain/0.2.0")],
+                timeout: .Some(http.ClientTimeout { connect_ms: 3_000, headers_ms: 4_000, total_ms: 5_000, idle_ms: 4_000 }),
+            }
+            let req = http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) }
+            rdap_idx.push(i)
+            rdap_reqs.push(req)
+        }
+        // Polite concurrency (20 in flight) with fast timeout to respect registry rate limits
+        if rdap_reqs.len() > 0 {
+            let chunk: u64 = 64
+            let pos: u64 = 0
+            while pos < rdap_reqs.len() {
+                let end = if pos + chunk < rdap_reqs.len() { pos + chunk } else { rdap_reqs.len() }
+                let sub: Vec<http.ClientRequest> = []
+                for j in pos..end { sub.push(rdap_reqs[j].clone()) }
+                let resps = http.Client.execute_all(sub.view_of(), 20u64)
+                for j in 0..resps.len() {
+                    let idx = rdap_idx[pos + j]
+                    let dom = targets[idx].domain.clone()
+                    match resps[j] {
+                        std.Result.Ok { value } => {
+                            if value.status == 200u16 {
+                                let txt = value.text() catch { _ => "" }
+                                let (ldh, err_c) = extract_rdap_ldh(txt)
+                                if err_c == 404 {
+                                    if statuses[idx] != "available" {
+                                        statuses[idx] = "available"
+                                        sources[idx] = "rdap"
+                                        notes[idx] = "registry (RDAP 404)"
+                                    }
+                                } else if ldh.len() > 0 && ldh == dom {
+                                    if statuses[idx] != "taken" {
+                                        rdap_confirmed += 1
+                                    }
+                                    statuses[idx] = "taken"
+                                    sources[idx] = "rdap"
+                                    notes[idx] = "registry (RDAP, no NS)"
+                                }
+                            } else if value.status == 404u16 {
+                                if statuses[idx] == "unknown" {
+                                    statuses[idx] = "available"
+                                    sources[idx] = "rdap"
+                                    notes[idx] = "registry (RDAP)"
+                                }
+                            }
+                        }
+                        std.Result.Err { .. } => ()
+                    }
+                }
+                pos = end
+            }
+        }
+    }
+
+    // Re-apply Spec 5 reserved in case RDAP flipped an unknown -> available
+    for i in 0..targets.len() {
+        if targets[i].reserved && statuses[i] == "available" {
+            statuses[i] = "reserved"
+            sources[i] = "registry-rules"
+            notes[i] = targets[i].reserved_reason.clone()
+        }
+    }
+
+    let taken: Vec<str> = []
+    let available: Vec<str> = []
+    let reserved: Vec<opendomain.types.DotDbItem> = []
+    let unknown: Vec<opendomain.types.DotDbItem> = []
+    let hacks: Vec<opendomain.types.DotDbItem> = []
+    let items: Vec<opendomain.types.DotDbItem> = []
+
+    for i in 0..targets.len() {
+        let item = opendomain.types.DotDbItem {
+            domain: targets[i].domain.clone(),
+            tld: targets[i].tld.clone(),
+            status: statuses[i].clone(),
+            source: sources[i].clone(),
+            note: notes[i].clone(),
+            hack: targets[i].hack,
+        }
+        if targets[i].hack {
+            hacks.push(item)
+        } else {
+            if item.status == "taken" {
+                taken.push(item.domain.clone())
+            } else if item.status == "available" {
+                available.push(item.domain.clone())
+            } else if item.status == "reserved" {
+                reserved.push(item.clone())
+            } else {
+                unknown.push(item.clone())
+            }
+            items.push(item)
+        }
+    }
+
+    let t1 = std.perf.now_ns()
+    let ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+
+    opendomain.types.DotDbResult {
+        keyword: kw,
+        mode: mode,
+        checked_tlds: items.len(),
+        taken_count: taken.len(),
+        available_count: available.len(),
+        reserved_count: reserved.len(),
+        unknown_count: unknown.len(),
+        rdap_confirmed_count: rdap_confirmed,
+        elapsed_ms: ms,
+        taken: taken,
+        available: available,
+        reserved: reserved,
+        unknown: unknown,
+        hacks: hacks,
+        items: items,
+    }
+}
+
+pub fn scan(
+    keyword_in: str,
+    mode_in: str,
+    custom_tlds: Vec<str>,
+    verify_rdap: bool,
+    now_days: i64,
+) -> opendomain.types.DotDbResult needs { http.Client, std.sys.Fs, std.sys.Env } {
+    scan_in(keyword_in, mode_in, custom_tlds, verify_rdap, now_days, opendomain.rdap.cache_dir())
+}

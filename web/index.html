@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Open-Domain | Single-binary Domain, DNS, RDAP, Mail &amp; Recon Toolkit in Blood</title>
-  <meta name="description" content="Open-Domain replaces 20+ paid and fragmented domain tools with one 2.7 MB native Blood binary: RDAP, WHOIS, bulk checks, DotDB cross-TLD, DoH DNS, SPF/DMARC/DKIM/RBL, SSL/headers, crt.sh, Wayback, dev-dns, and native MCP. Zero API key for core; optional Exa web intelligence.">
+  <title>Open-Domain | Calibrated ~2,400-TLD DotDB, Aftermarket, RDAP, DNS, Hosting &amp; Recon Toolkit in Blood</title>
+  <meta name="description" content="Open-Domain replaces 25+ paid and fragmented domain tools with one 3.4 MB native Blood binary: calibrated ~2,400-extension DotDB (IANA + PSL + ICANN Spec 5), Afternic/Sedo aftermarket detection, Hosting/CDN/ASN, Site Status, RDAP/WHOIS + EPP drop phases, DoH DNS, SPF/DMARC/DKIM/RBL, crt.sh, Wayback, local HTTP console, dev-dns, and 22 native MCP tools.">
   <meta name="theme-color" content="#e5162c">
   <link rel="canonical" href="https://open-domain.com/">
   <link rel="alternate" type="text/plain" href="/llms.txt">
@@ -47,7 +47,7 @@
       <nav class="od-nav" aria-label="Primary">
         <a href="#workbench">Playground</a>
         <a href="#speed" class="od-hide-sm">Speed</a>
-        <a href="#tools">32+ Tools</a>
+        <a href="#tools">38+ Tools</a>
         <a href="#replaces" class="od-hide-sm">Replaces</a>
         <a href="#mcp">MCP</a>
         <a href="#exa" class="od-hide-sm">Exa</a>
@@ -62,7 +62,7 @@
       <div class="od-hero-inner">
         <div class="od-kicker">
           <span class="od-kicker-stamp">BUILT IN BLOOD 0.0.23</span>
-          <span>MIT LICENSE &middot; ZERO-UNSAFE &middot; SINGLE BINARY + NATIVE MCP</span>
+          <span>MIT LICENSE &middot; ZERO-UNSAFE &middot; SINGLE BINARY + LOCAL CONSOLE + NATIVE MCP</span>
         </div>
 
         <div class="od-wordmark-stage">
@@ -72,8 +72,8 @@
 
         <div class="od-hero-split">
           <p class="od-lead">
-            Every domain, DNS, RDAP, WHOIS, email security, web recon, and wildcard dev-DNS tool the internet charges
-            <mark class="od-stamp-dark">$500+/mo</mark> for, forged into one <strong>2.7 MB native Blood binary</strong>.
+            Calibrated ~2,400-extension DotDB, Afternic/Sedo aftermarket pricing, hosting/CDN/ASN, site status, RDAP/WHOIS with EPP drop phases, DoH DNS, email security, web recon, and dev-DNS that SaaS tools charge
+            <mark class="od-stamp-dark">$500+/mo</mark> for, forged into one <strong>3.4 MB native Blood binary</strong>.
             100% open-source core with <strong>zero API keys</strong>, plus optional live web intelligence powered by Exa.
           </p>
 
@@ -95,19 +95,19 @@
         <div class="od-hero-facts">
           <div class="od-fact">
             <div class="od-fact-label">Verified Binary</div>
-            <div class="od-fact-val">2.7 MB Native</div>
+            <div class="od-fact-val">3.4 MB Native</div>
           </div>
           <div class="od-fact">
-            <div class="od-fact-label">Cold CLI Latency</div>
-            <div class="od-fact-val">4.5 ms Fresh Process</div>
+            <div class="od-fact-label">DotDB Coverage</div>
+            <div class="od-fact-val">~2,400 IANA + PSL TLDs</div>
           </div>
           <div class="od-fact">
             <div class="od-fact-label">Core Domain Suite</div>
-            <div class="od-fact-val">32+ Tools &middot; 0 API Keys</div>
+            <div class="od-fact-val">38+ Tools &middot; 0 API Keys</div>
           </div>
           <div class="od-fact">
             <div class="od-fact-label">Agent Surface</div>
-            <div class="od-fact-val">16 Native MCP Tools</div>
+            <div class="od-fact-val">22 Native MCP Tools</div>
           </div>
         </div>
       </div>
@@ -125,43 +125,38 @@
         <aside class="od-rail">
           <div class="od-rail-kicker">Interactive</div>
           <h2>Live Workbench</h2>
-          <p>Run real DoH DNS propagation, live RDAP lookups, SPF/DMARC checks, RFC 3492 Punycode, PSL splits, typosquatting, domain hacks, and CIDR math directly from your browser. Zero tracking, zero front-running.</p>
+          <p>Auto-connects to the native Blood <code>/v1/*</code> engine when served via <code>opendomain serve</code> (full ~2,400-TLD DotDB, Afternic/Sedo aftermarket, Hosting/ASN, Site Status), with automatic direct-browser DoH &amp; RDAP fallback on static hosting.</p>
         </aside>
 
         <div class="od-workbench">
           <div class="od-wb-head">
-            <span class="od-wb-pulse"><span class="od-pulse-dot" id="od-pulse-dot"></span> <span id="od-pulse-label">LIVE ARTERIAL ENGINE</span></span>
-            <span>No server proxy &middot; Direct DoH / RDAP / Client Math</span>
+            <span class="od-wb-pulse"><span class="od-pulse-dot" id="od-pulse-dot"></span> <span id="od-pulse-label">DETECTING ENGINE...</span></span>
+            <span id="od-wb-mode-note">Checking local /v1 Blood API or direct browser DoH</span>
           </div>
           <div class="od-wb-tabs" role="tablist" aria-label="Domain tools">
-            <button type="button" class="od-tab" role="tab" aria-selected="true" data-tab="dns">DNS &amp; Prop</button>
-            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="rdap">RDAP / WHOIS</button>
-            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="mail">Mail SPF+DMARC</button>
-            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="psl">PSL &amp; Punycode</button>
-            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="twist">Typosquat</button>
-            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="hack">Hacks</button>
-            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="cidr">CIDR</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="true" data-tab="dotdb">DotDB</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="rdap">RDAP + Phase</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="market">Aftermarket</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="hosting">Hosting</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="site">Site</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="dns">DNS &amp; Prop</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="mail">Mail</button>
+            <button type="button" class="od-tab" role="tab" aria-selected="false" data-tab="utils">Utils</button>
           </div>
           <div class="od-wb-controls">
-            <input id="od-wb-input" class="od-input" type="text" value="blood-lang.org" placeholder="blood-lang.org" aria-label="Domain or query input">
-            <select id="od-wb-type" class="od-select" aria-label="DNS record type">
-              <option value="A">A</option>
-              <option value="AAAA">AAAA</option>
-              <option value="MX">MX</option>
-              <option value="NS">NS</option>
-              <option value="TXT">TXT</option>
-              <option value="CNAME">CNAME</option>
-              <option value="SOA">SOA</option>
-              <option value="CAA">CAA</option>
+            <input id="od-wb-input" class="od-input" type="text" value="santai" placeholder="santai (try: wafa, blood)" aria-label="Domain or query input">
+            <select id="od-wb-type" class="od-select" aria-label="Mode or record type">
+              <option value="fast">Fast (~148 TLDs)</option>
+              <option value="all">Full (~2,400 TLDs)</option>
             </select>
             <button id="od-wb-run" type="button" class="od-btn od-btn-crimson">Run Query</button>
           </div>
           <div class="od-cli-echo">
-            <code id="od-cli-cmd">$ opendomain prop blood-lang.org A --json</code>
-            <button id="od-cli-copy" type="button" class="od-copy-btn" data-copy="opendomain prop blood-lang.org A --json">Copy CLI</button>
+            <code id="od-cli-cmd">$ opendomain dotdb santai --fast</code>
+            <button id="od-cli-copy" type="button" class="od-copy-btn" data-copy="opendomain dotdb santai --fast">Copy CLI</button>
           </div>
           <div class="od-wb-output-wrap">
-            <pre id="od-wb-output" class="od-wb-output" aria-live="polite">Initializing live check...</pre>
+            <pre id="od-wb-output" class="od-wb-output" aria-live="polite">Initializing live engine...</pre>
             <div class="od-wb-fade" aria-hidden="true"></div>
           </div>
         </div>
@@ -178,17 +173,17 @@
         <aside class="od-rail">
           <div class="od-rail-kicker">Verified</div>
           <h2>Blood-Native Speed</h2>
-          <p>Measured cold-process on Apple Silicon using the compiled <code>./opendomain</code> release binary. No JVM, no Node.js boot tax, no Python virtualenv.</p>
+          <p>Measured cold-process on Apple Silicon using the compiled <code>./opendomain</code> release binary. Concurrent batched DoH via Blood's <code>http.Client.execute_all</code> scans thousands of extensions with zero JVM or Node.js boot tax.</p>
         </aside>
 
         <div class="od-bench-list">
           <div class="od-bench-row">
             <div class="od-bench-top">
               <span class="od-bench-name">opendomain (Blood 0.0.23 native binary)</span>
-              <span class="od-bench-val">4.5 ms cold CLI &middot; 2.7 MB</span>
+              <span class="od-bench-val">~5 ms cold CLI &middot; 3.4 MB</span>
             </div>
             <div class="od-bench-track"><div class="od-bench-fill" style="width: 6%;"></div></div>
-            <div class="od-bench-sub">Includes CLI, RDAP/WHOIS, DoH DNS, SPF/DMARC/DKIM/RBL, Web Audit, crt.sh, Wayback, UDP dev-dns &amp; 16-tool MCP server</div>
+            <div class="od-bench-sub">Includes ~2,400-TLD DotDB, Afternic/Sedo aftermarket, Hosting/ASN, Site classifier, RDAP/WHOIS + drop phases, DoH DNS, Mail, Web Audit, HTTP console, UDP dev-dns &amp; 22-tool MCP server</div>
           </div>
           <div class="od-bench-row">
             <div class="od-bench-top">
@@ -214,36 +209,36 @@
       <div class="od-band-inner">
         <aside class="od-rail">
           <div class="od-rail-kicker">Complete Suite</div>
-          <h2>All 32+ Basic &amp; Pro Tools</h2>
-          <p>Every everyday lookup developers Google and every pro domainer workflow, unified under one predictable CLI with <code>--json</code> output and zero runtime dependencies.</p>
+          <h2>All 38+ Calibrated Tools</h2>
+          <p>Battle-tested anti-false-positive heuristics (ICANN Spec 5 reserved, wildcard IP canaries, dual-provider SERVFAIL, anti-trap WHOIS, /24 load-balancer propagation) unified under one predictable CLI &amp; HTTP API.</p>
         </aside>
 
         <div class="od-tool-groups">
           <div>
             <div class="od-group-head">
-              <span class="od-group-title">Lookup, Availability &amp; Cross-TLD</span>
+              <span class="od-group-title">Calibrated DotDB, Aftermarket &amp; Registration</span>
               <span class="od-group-badge">Zero API Key</span>
             </div>
             <div class="od-tool-grid">
               <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>rdap</span> &lt;domain&gt;</div>
-                <p class="od-tool-desc">Authoritative RDAP JSON lookup with automatic port-43 WHOIS TCP fallback, registrar, EPP status, age, and expiry countdown.</p>
-                <div class="od-tool-replaces">Replaces: whois, WhoisXML, DomainIQ</div>
-              </div>
-              <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>check</span> &lt;d1 d2 ...&gt;</div>
-                <p class="od-tool-desc">Bulk availability and status scanner using RDAP-first with WHOIS and DNS NS fallback.</p>
-                <div class="od-tool-replaces">Replaces: InstantDomainSearch, Domainr</div>
-              </div>
-              <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>dotdb</span> &lt;keyword&gt;</div>
-                <p class="od-tool-desc">Exact-match cross-TLD matrix showing how many major extensions are taken vs available.</p>
+                <div class="od-tool-cmd">opendomain <span>dotdb</span> &lt;word&gt; [--all|--fast]</div>
+                <p class="od-tool-desc">Scans ~2,400 IANA TLDs (incl. Unicode <code>xn--</code>) + Mozilla PSL second-level suffixes + domain hacks with canary wildcards, Spec 5 reserved, and targeted RDAP confirmation.</p>
                 <div class="od-tool-replaces">Replaces: DotDB ($13 to $100/mo)</div>
               </div>
               <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>tld</span> &lt;tld&gt;</div>
-                <p class="od-tool-desc">Registry operator, RDAP/WHOIS endpoints, IDN/DNSSEC support, and redemption/drop lifecycle windows.</p>
-                <div class="od-tool-replaces">Replaces: IANA manual lookups</div>
+                <div class="od-tool-cmd">opendomain <span>aftermarket</span> &lt;domain&gt;</div>
+                <p class="od-tool-desc">Live USD prices from Afternic (GoDaddy + Dan.com) &amp; Sedo API, plus passive NS/redirect/lander footprints across 15 marketplaces with lander price sanity guards.</p>
+                <div class="od-tool-replaces">Replaces: manual marketplace checking</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>rdap</span> / <span>phase</span> / <span>reserved</span></div>
+                <p class="od-tool-desc">Cached IANA RDAP bootstrap + anti-trap WHOIS (ignores echoed query lines), normalized EPP codes, 8-phase lifecycle + gTLD drop windows, and ICANN Spec 5 rules.</p>
+                <div class="od-tool-replaces">Replaces: WhoisXML, DomainIQ, drop trackers</div>
+              </div>
+              <div class="od-tool-cell">
+                <div class="od-tool-cmd">opendomain <span>site</span> / <span>hosting</span> &lt;domain&gt;</div>
+                <p class="od-tool-desc">Classifies sites as active / parked / for-sale / inactive + why, plus Hosting/CDN/origin masking via CNAME, HTTP headers, Team Cymru ASN, and direct RIR RDAP.</p>
+                <div class="od-tool-replaces">Replaces: WhoIsHostingThis, BuiltWith basics</div>
               </div>
             </div>
           </div>
@@ -261,7 +256,7 @@
               </div>
               <div class="od-tool-cell">
                 <div class="od-tool-cmd">opendomain <span>prop</span> &lt;domain&gt; [TYPE]</div>
-                <p class="od-tool-desc">Multi-resolver global DNS propagation across Cloudflare, Google, AdGuard, AliDNS, and DNS.SB with consistency detection.</p>
+                <p class="od-tool-desc">Concurrent multi-resolver propagation across Cloudflare, Google, Quad9, AdGuard, AliDNS, and DNS.SB with /24 IPv4 &amp; /48 IPv6 load-balancer pool matching.</p>
                 <div class="od-tool-replaces">Replaces: DNSChecker, WhatsMyDNS</div>
               </div>
               <div class="od-tool-cell">
@@ -270,8 +265,8 @@
                 <div class="od-tool-replaces">Replaces: manual dig comparisons</div>
               </div>
               <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>ip</span> / <span>zone</span></div>
-                <p class="od-tool-desc">IPv4 resolution, reverse PTR, RDAP ASN/Org/CIDR lookup, plus RFC 1034 BIND zone file syntax validator.</p>
+                <div class="od-tool-cmd">opendomain <span>ip</span> / <span>zone</span> / <span>check</span></div>
+                <p class="od-tool-desc">Team Cymru ASN/BGP/PTR lookup, RFC 1034 BIND zone file syntax validator, and bulk availability + reservation checker.</p>
                 <div class="od-tool-replaces">Replaces: ViewDNS, named-checkzone</div>
               </div>
             </div>
@@ -308,8 +303,8 @@
                 <div class="od-tool-replaces">Replaces: Web-Check, Hardenize ($100/mo)</div>
               </div>
               <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>subs</span> / <span>archive</span> / <span>twist</span></div>
-                <p class="od-tool-desc">Passive CT subdomains via crt.sh, Wayback Machine CDX history and spam risk scoring, plus native dnstwist typosquat/homoglyph permutations.</p>
+                <div class="od-tool-cmd">opendomain <span>subs</span> / <span>archive</span> / <span>twist --check</span></div>
+                <p class="od-tool-desc">Passive CT subdomains via crt.sh, Wayback Machine CDX history and spam risk scoring, plus native dnstwist typosquat/homoglyph generator with live registration check.</p>
                 <div class="od-tool-replaces">Replaces: SecurityTrails, SpamZilla ($37/mo), dnstwist</div>
               </div>
             </div>
@@ -317,18 +312,18 @@
 
           <div>
             <div class="od-group-head">
-              <span class="od-group-title">Utilities, Drift Watch &amp; Wildcard Dev-DNS</span>
+              <span class="od-group-title">Local Console, Utilities, Watch &amp; Dev-DNS</span>
               <span class="od-group-badge">Zero API Key</span>
             </div>
             <div class="od-tool-grid">
               <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>psl</span> / <span>punycode</span> / <span>cidr</span> / <span>extract</span></div>
-                <p class="od-tool-desc">Offline Public Suffix List eTLD+1 splitter, RFC 3492 IDN/Punycode encoder/decoder, IPv4 CIDR calculator, and raw-text domain extractor.</p>
-                <div class="od-tool-replaces">Replaces: ad-filled online converters</div>
+                <div class="od-tool-cmd">opendomain <span>serve</span> [--port 4825]</div>
+                <p class="od-tool-desc">Starts the built-in Blood HTTP server serving this Arterial UI + full <code>/v1/*</code> JSON API locally with zero CORS limits.</p>
+                <div class="od-tool-replaces">Replaces: multi-container local dashboards</div>
               </div>
               <div class="od-tool-cell">
-                <div class="od-tool-cmd">opendomain <span>watch</span> / <span>dev-dns</span> / <span>hack</span> / <span>brand</span></div>
-                <p class="od-tool-desc">Local JSON snapshot drift monitor, pure-Blood stateless wildcard-IP UDP DNS server (<code>203.0.113.10.a-i.st</code>), domain hacks, and brand generator.</p>
+                <div class="od-tool-cmd">opendomain <span>psl</span> / <span>punycode</span> / <span>cidr</span> / <span>watch</span> / <span>dev-dns</span></div>
+                <p class="od-tool-desc">Offline PSL splitter, RFC 3492 IDN converter, IPv4 CIDR math, local drift monitor, and pure-Blood stateless wildcard-IP UDP DNS server (<code>203.0.113.10.a-i.st</code>).</p>
                 <div class="od-tool-replaces">Replaces: ViewDNS Monitor ($49/mo), sslip.io</div>
               </div>
             </div>
@@ -342,7 +337,7 @@
         <aside class="od-rail">
           <div class="od-rail-kicker">Open-Sourced</div>
           <h2>Paid SaaS Replaced</h2>
-          <p>Why pay monthly subscriptions across six dashboards when public registries, DoH, CT logs, Wayback CDX, and Blood native sockets already give you the truth directly?</p>
+          <p>Why pay monthly subscriptions across six dashboards when public registries, DoH, Team Cymru, CT logs, Wayback CDX, and Blood native sockets already give you the truth directly?</p>
         </aside>
 
         <div class="od-table-wrap">
@@ -357,16 +352,28 @@
             </thead>
             <tbody>
               <tr>
-                <td><strong>WhoisXML / DomainIQ</strong></td>
-                <td>$30 to $2,999/mo</td>
-                <td><code>opendomain rdap</code> <code>check</code></td>
-                <td>IANA RDAP + TCP port 43 WHOIS</td>
-              </tr>
-              <tr>
                 <td><strong>DotDB</strong></td>
                 <td>$13 to $100/mo</td>
-                <td><code>opendomain dotdb</code></td>
-                <td>Parallel multi-TLD RDAP + DNS</td>
+                <td><code>opendomain dotdb --all</code></td>
+                <td>~2,400 IANA + PSL TLDs, DoH NS + wildcard canaries + Spec 5 + RDAP</td>
+              </tr>
+              <tr>
+                <td><strong>WhoisXML / DomainIQ</strong></td>
+                <td>$30 to $2,999/mo</td>
+                <td><code>opendomain rdap</code> <code>phase</code></td>
+                <td>Cached IANA RDAP + anti-trap WHOIS + 8-phase drop windows</td>
+              </tr>
+              <tr>
+                <td><strong>Aftermarket &amp; Site Tools</strong></td>
+                <td>$29 to $99/mo</td>
+                <td><code>opendomain aftermarket</code> <code>site</code></td>
+                <td>Live Afternic/Sedo API + 15-market NS/redirect footprints</td>
+              </tr>
+              <tr>
+                <td><strong>Hosting / ASN Lookups</strong></td>
+                <td>API quotas</td>
+                <td><code>opendomain hosting</code> <code>ip</code></td>
+                <td>CNAME + Headers + Team Cymru DoH ASN + direct RIR RDAP</td>
               </tr>
               <tr>
                 <td><strong>MXToolbox / dmarcian</strong></td>
@@ -381,16 +388,10 @@
                 <td>Native Blood HTTPS + headers + DNSSEC</td>
               </tr>
               <tr>
-                <td><strong>SpamZilla</strong></td>
-                <td>$37/mo</td>
-                <td><code>opendomain archive</code></td>
-                <td>Wayback Machine CDX API + spam rules</td>
-              </tr>
-              <tr>
-                <td><strong>SecurityTrails (Subdomains)</strong></td>
-                <td>Enterprise ($11k+/yr)</td>
-                <td><code>opendomain subs</code></td>
-                <td>Certificate Transparency logs (crt.sh)</td>
+                <td><strong>SpamZilla / SecurityTrails</strong></td>
+                <td>$37/mo to $11k+/yr</td>
+                <td><code>opendomain archive</code> <code>subs</code></td>
+                <td>Wayback CDX API + crt.sh Certificate Transparency</td>
               </tr>
               <tr>
                 <td><strong>ViewDNS Monitor / sslip.io</strong></td>
@@ -408,7 +409,7 @@
       <div class="od-band-inner">
         <aside class="od-rail">
           <div class="od-rail-kicker">Agent-Native</div>
-          <h2>Native MCP Server</h2>
+          <h2>22 Native MCP Tools</h2>
           <p>Built on Blood's first-party <code>pkg/mcp</code> with zero Node.js or Python startup overhead. Drop one JSON block into OpenCode, Claude Code, Cursor, or Antigravity.</p>
         </aside>
 
@@ -433,7 +434,7 @@
 
           <div class="od-code-card">
             <div class="od-code-head">
-              <span>Blood Typed Effects: Deterministic Offline Tests (Zero Flaky CI)</span>
+              <span>Blood Typed Effects: Deterministic Offline Tests (17/17 Passing)</span>
               <span>src/opendomain_tests.blood</span>
             </div>
             <pre>let cfg = http.ClientStubConfig.empty()
@@ -462,7 +463,7 @@ provide { http.Client.Stub(move cfg) } {
         <aside class="od-rail">
           <div class="od-rail-kicker">Two-Layer Design</div>
           <h2>Zero Lock-In + Exa Power-Up</h2>
-          <p>Open-Domain never paywalls core tools. When you want live web research on top of DNS and RDAP, Exa is built in as our default web search provider.</p>
+          <p>Open-Domain never paywalls core tools. When you want live web research on top of DotDB, RDAP, and aftermarket signals, Exa is built in as our default web search provider.</p>
         </aside>
 
         <div class="od-layers">
@@ -470,8 +471,8 @@ provide { http.Client.Stub(move cfg) } {
             <span class="od-layer-tag">Layer 1 &middot; Core (Always Free)</span>
             <h3>100% Standalone Open Source</h3>
             <ul>
-              <li>All 32+ domain, RDAP, WHOIS, DNS, Mail, Web, Recon, and Dev-DNS tools work with <strong>zero API keys</strong>.</li>
-              <li>15 native MCP tools run directly from your machine with zero telemetry.</li>
+              <li>All 38+ calibrated DotDB, Aftermarket, Hosting, Site, RDAP, WHOIS, DNS, Mail, Web, Recon, Local HTTP Console, and Dev-DNS tools work with <strong>zero API keys</strong>.</li>
+              <li>21 standalone native MCP tools run directly from your machine with zero telemetry.</li>
               <li>Ships as a single Blood package (<code>package.blood</code>) + <code>SKILL.md</code>.</li>
             </ul>
           </div>
@@ -481,7 +482,7 @@ provide { http.Client.Stub(move cfg) } {
             <h3>Default Web Intelligence by <a href="https://exa.ai/oss" target="_blank" rel="noopener" style="text-decoration:underline;text-underline-offset:3px;">Exa</a></h3>
             <ul>
               <li>Set <code>EXA_API_KEY</code> to unlock <code>intel</code> (company &amp; news profile), <code>history</code> (dated snapshots), and <code>buyers</code> (end-user discovery).</li>
-              <li>Unlocks the 16th MCP tool (<code>domain_intel_exa</code>) for autonomous agent brand &amp; domain research.</li>
+              <li>Unlocks the 22nd MCP tool (<code>domain_intel_exa</code>) for autonomous agent brand &amp; domain research.</li>
               <li>Built for the <a href="https://exa.ai/oss" target="_blank" rel="noopener" style="color:var(--crimson-hot);font-weight:700;">Exa for Open Source</a> ecosystem.</li>
             </ul>
           </div>

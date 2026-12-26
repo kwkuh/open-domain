@@ -1,0 +1,479 @@
+namespace opendomain.aftermarket
+
+// Domain Aftermarket & For-Sale Detector (ported from dotdb-dashboard/src/lib/aftermarket).
+// - Direct live pricing: Afternic (__NEXT_DATA__, covers GoDaddy + Dan.com) & Sedo API
+// - Passive footprints (NS + up to 5-hop redirect + JS/meta refresh + lander links)
+//   for 15 marketplaces (never bypasses Cloudflare/Turnstile/403 bot walls)
+// - Lander price sanity guard ($10 .. $5,000,000; rejects repeating-digit garbage)
+
+priv struct MarketMeta {
+    pub id: str
+    pub name: str
+    pub url: str
+}
+
+priv fn market_url(id: str, d: str) -> MarketMeta {
+    let dot = d.find(".") catch { NotFound => d.len() }
+    let sld = d[0..dot].clone()
+    match id {
+        "afternic" => MarketMeta { id: "afternic", name: "Afternic", url: "https://www.afternic.com/domain/$d" }
+        "godaddy" => MarketMeta { id: "godaddy", name: "GoDaddy", url: "https://www.godaddy.com/forsale/$d" }
+        "sedo" => MarketMeta { id: "sedo", name: "Sedo", url: "https://sedo.com/search/details/?domain=$d" }
+        "atom" => MarketMeta { id: "atom", name: "Atom", url: "https://www.atom.com/name/$d" }
+        "spaceship" => MarketMeta { id: "spaceship", name: "Spaceship", url: "https://www.spaceship.com/domain-search/?query=$d" }
+        "namecheap" => MarketMeta { id: "namecheap", name: "Namecheap Market", url: "https://www.namecheap.com/market/$d/" }
+        "efty" => MarketMeta { id: "efty", name: "Efty", url: "https://efty.com/$d" }
+        "hugedomains" => MarketMeta { id: "hugedomains", name: "HugeDomains", url: "https://www.hugedomains.com/domain_profile.cfm?d=$d" }
+        "buydomains" => MarketMeta { id: "buydomains", name: "BuyDomains", url: "https://www.buydomains.com/lander/$d" }
+        "dynadot" => MarketMeta { id: "dynadot", name: "Dynadot Market", url: "https://www.dynadot.com/market/user-listings/$d" }
+        "brandbucket" => MarketMeta { id: "brandbucket", name: "BrandBucket", url: "https://www.brandbucket.com/names/$sld" }
+        "domainmarket" => MarketMeta { id: "domainmarket", name: "DomainMarket", url: "https://www.domainmarket.com/buynow/$d" }
+        "porkbun" => MarketMeta { id: "porkbun", name: "Porkbun Marketplace", url: "https://porkbun.com/checkout/search?q=$d" }
+        "sav" => MarketMeta { id: "sav", name: "Sav", url: "https://www.sav.com/domains/$d" }
+        "escrow" => MarketMeta { id: "escrow", name: "Seller page (Escrow.com)", url: "https://www.escrow.com" }
+        _ => MarketMeta { id: id.clone(), name: id.clone(), url: "http://$d/" }
+    }
+}
+
+priv fn ends_domain(host: str, suffix: str) -> bool {
+    host == suffix || host.ends_with(".$suffix")
+}
+
+priv fn market_for_ns(ns_in: str) -> str {
+    let ns = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(ns_in))
+    if ends_domain(ns, "afternic.com") { return "afternic" }
+    if ends_domain(ns, "sedoparking.com") { return "sedo" }
+    if ends_domain(ns, "launch1.spaceship.net") || ends_domain(ns, "launch2.spaceship.net") { return "spaceship" }
+    if ends_domain(ns, "efty.com") || ends_domain(ns, "eftydns.com") { return "efty" }
+    if ends_domain(ns, "hugedomains.com") || ends_domain(ns, "huge-domains.com") { return "hugedomains" }
+    if ends_domain(ns, "buydomains.com") { return "buydomains" }
+    if ends_domain(ns, "domainmarket.com") { return "domainmarket" }
+    if ends_domain(ns, "dan.com") || ends_domain(ns, "undeveloped.com") || ends_domain(ns, "uniregistrymarket.link") { return "afternic" }
+    ""
+}
+
+priv fn market_for_host(host_in: str) -> str {
+    let h = opendomain.core.to_lower_ascii(host_in)
+    if ends_domain(h, "afternic.com") || ends_domain(h, "dan.com") || ends_domain(h, "undeveloped.com") || ends_domain(h, "uniregistry.com") || ends_domain(h, "uniregistrymarket.link") { return "afternic" }
+    if ends_domain(h, "godaddy.com") { return "godaddy" }
+    if ends_domain(h, "sedo.com") { return "sedo" }
+    if ends_domain(h, "atom.com") || ends_domain(h, "squadhelp.com") { return "atom" }
+    if ends_domain(h, "spaceship.com") { return "spaceship" }
+    if ends_domain(h, "efty.com") { return "efty" }
+    if ends_domain(h, "hugedomains.com") { return "hugedomains" }
+    if ends_domain(h, "buydomains.com") { return "buydomains" }
+    if ends_domain(h, "brandbucket.com") { return "brandbucket" }
+    if ends_domain(h, "domainmarket.com") { return "domainmarket" }
+    if ends_domain(h, "sav.com") { return "sav" }
+    ""
+}
+
+priv fn markets_in_links(html: str) -> Vec<str> {
+    let low = opendomain.core.to_lower_ascii(html)
+    let out: Vec<str> = []
+    if low.contains("afternic.com/domain/") || low.contains("afternic.com/forsale/") || low.contains("dan.com/buy-domain/") { out.push("afternic") }
+    if low.contains("godaddy.com/forsale/") || low.contains("godaddy.com/domain-auctions") || low.contains("auctions.godaddy.com") { out.push("godaddy") }
+    if low.contains("sedo.com/search/details") || low.contains("sedo.com/checkout") || (low.contains("sedo.com/") && low.contains("domain=")) { out.push("sedo") }
+    if low.contains("atom.com/name/") || low.contains("squadhelp.com/name/") { out.push("atom") }
+    if low.contains("spaceship.com/domain") || low.contains("spaceship.com/marketplace") || low.contains("spaceship.com/sellerhub") { out.push("spaceship") }
+    if low.contains("namecheap.com/market/") { out.push("namecheap") }
+    if low.contains("efty.com/") { out.push("efty") }
+    if low.contains("hugedomains.com/domain_profile") { out.push("hugedomains") }
+    if low.contains("buydomains.com/") { out.push("buydomains") }
+    if low.contains("dynadot.com/market") || low.contains("dynadot.com/buy-domain") { out.push("dynadot") }
+    if low.contains("brandbucket.com/names/") { out.push("brandbucket") }
+    if low.contains("domainmarket.com/buynow") { out.push("domainmarket") }
+    if low.contains("porkbun.com/marketplace") || low.contains("porkbun.com/checkout/search") { out.push("porkbun") }
+    if low.contains("sav.com/domains/") || low.contains("sav.com/buy/") { out.push("sav") }
+    if low.contains("escrow.com/pay") || low.contains("escrow.com/checkout") || low.contains("escrow.com/buy") { out.push("escrow") }
+    out
+}
+
+// Parse Afternic __NEXT_DATA__ HTML payload (unit-testable offline)
+pub fn parse_afternic_html(domain: str, html: str) -> Option<opendomain.types.AftermarketListing> {
+    let marker = "id=\"__NEXT_DATA__\""
+    let m_pos = html.find(marker) catch { NotFound => return .None }
+    let gt_rel = html[m_pos..html.len()].find(">") catch { NotFound => return .None }
+    let json_start = m_pos + gt_rel + 1
+    let end_rel = html[json_start..html.len()].find("</script>") catch { NotFound => return .None }
+    let json_str = html[json_start..(json_start + end_rel)]
+    let raw = std.bytes.of_str(json_str)
+    let want = opendomain.core.to_lower_ascii(domain)
+    try {
+        let cur = std.json.Cursor.new(raw)
+        let .Some(props) = cur.get_field("props")? else { return .None }
+        let .Some(page_props) = props.get_field("pageProps")? else { return .None }
+        let .Some(profile) = page_props.get_field("profile")? else { return .None }
+        let for_sale = profile.bool_or("isForSale", false)?
+        if !for_sale { return .None }
+        let p_dom = opendomain.core.to_lower_ascii(profile.str_or("domain", "")?)
+        if p_dom.len() > 0 && p_dom != want { return .None }
+        let buy_micro = profile.i64_or("buyNow", 0)?
+        let min_micro = profile.i64_or("minBid", 0)?
+        let price_usd: i64 = if buy_micro > 0 { (buy_micro + 500_000) / 1_000_000 } else { -1 }
+        let min_usd: i64 = if min_micro > 0 { (min_micro + 500_000) / 1_000_000 } else { -1 }
+        let kind = if price_usd > 0 { "buy now" } else { "make offer" }
+        .Some(opendomain.types.AftermarketListing {
+            market: "afternic",
+            name: "Afternic",
+            url: "https://www.afternic.com/domain/$want",
+            price_usd: price_usd,
+            kind: kind,
+            min_offer_usd: min_usd,
+            evidence: "afternic data",
+        })
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+// Parse Sedo JSON response from `sedo.com/api/domain-details/information/<d>` (unit-testable offline)
+pub fn parse_sedo_json(domain: str, body: str) -> Option<opendomain.types.AftermarketListing> {
+    let raw = std.bytes.of_str(body)
+    let want = opendomain.core.to_lower_ascii(domain)
+    try {
+        let cur = std.json.Cursor.new(raw)
+        let name = opendomain.core.to_lower_ascii(cur.str_or("name", "")?)
+        if name.len() == 0 || name != want { return .None }
+        let ptype = opendomain.core.to_lower_ascii(cur.str_or("domainPriceType", "")?)
+        let price_cents: i64 = 0
+        let min_cents: i64 = 0
+        if ptype.len() > 0 {
+            if cur.get_field(ptype)? is .Some(section) {
+                if section.get_field("priceOptions")? is .Some(po) {
+                    price_cents = po.i64_or("price", 0)?
+                    min_cents = po.i64_or("priceMin", 0)?
+                }
+            }
+        }
+        let price_usd: i64 = if price_cents > 0 { (price_cents + 50) / 100 } else { -1 }
+        let min_usd: i64 = if min_cents > 0 { (min_cents + 50) / 100 } else { -1 }
+        let kind = if ptype == "buynow" || ptype == "fixedprice" {
+            "buy now"
+        } else if ptype == "bidrange" || ptype == "auction" {
+            "bid"
+        } else {
+            "make offer"
+        }
+        .Some(opendomain.types.AftermarketListing {
+            market: "sedo",
+            name: "Sedo",
+            url: "https://sedo.com/search/details/?domain=$want",
+            price_usd: price_usd,
+            kind: kind,
+            min_offer_usd: min_usd,
+            evidence: "sedo data",
+        })
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn is_repeating_digits(digits: str) -> bool {
+    if digits.len() < 2 { return false }
+    let first = digits.byte(0)
+    for i in 1..digits.len() {
+        if digits.byte(i) != first { return false }
+    }
+    true
+}
+
+// Sanity-guarded USD price extractor from a domain's own sales lander
+pub fn extract_lander_price(text: str) -> i64 {
+    let low = opendomain.core.to_lower_ascii(text)
+    let cues: Vec<str> = ["buy now", "buy it now", "for sale", "asking", "price", "bin"]
+    for cue in cues {
+        let pos = low.find(cue) catch { NotFound => continue }
+        let win_start_raw = if pos > 40 { pos - 40 } else { 0 }
+        let win_end_raw = if pos + cue.len() + 45 < low.len() { pos + cue.len() + 45 } else { low.len() }
+        let win_start = low.floor_char_boundary(win_start_raw)
+        let win_end = low.floor_char_boundary(win_end_raw)
+        let slice = low[win_start..win_end].clone()
+        // Find '$' or 'usd' followed by digits/commas
+        let p_opt: Option<u64> = try {
+            .Some(slice.find("$$")?)
+        } catch {
+            NotFound => try { .Some(slice.find("usd")?) } catch { NotFound => .None }
+        }
+        if p_opt is .Some(p) {
+            let i = if slice.byte(p) == '$' { p + 1 } else { p + 3 }
+            while i < slice.len() && (slice.byte(i) == ' ' || slice.byte(i) == ':') { i += 1 }
+            let digits = std.bytes.Bytes.with_capacity(16)
+            while i < slice.len() {
+                let b = slice.byte(i)
+                if b >= '0' && b <= '9' {
+                    digits.push_byte(b)
+                } else if b == ',' {
+                    ()
+                } else {
+                    break
+                }
+                i += 1
+            }
+            let dstr = digits.to_str() catch { std.Malformed { .. } => "" }
+            if dstr.len() >= 2 && dstr.len() <= 8 && !is_repeating_digits(dstr) {
+                let n = std.num.parse_i64(dstr) catch { _ => -1 }
+                if n >= 10 && n <= 5_000_000 {
+                    return n
+                }
+            }
+        }
+    }
+    -1
+}
+
+priv fn extract_js_or_meta_redirect(body: str) -> str {
+    let low = opendomain.core.to_lower_ascii(body)
+    // Check meta refresh: http-equiv="refresh" ... url=...
+    let eq_opt: Option<u64> = try { .Some(low.find("http-equiv")?) } catch { NotFound => .None }
+    if eq_opt is .Some(pos) {
+        let end_raw = if pos + 200 < low.len() { pos + 200 } else { low.len() }
+        let end = low.floor_char_boundary(end_raw)
+        let chunk = low[pos..end].clone()
+        if chunk.contains("refresh") {
+            let up_opt: Option<u64> = try { .Some(chunk.find("url=")?) } catch { NotFound => .None }
+            if up_opt is .Some(up) {
+                let start = pos + up + 4
+                let i = start
+                if i < body.len() && (body.byte(i) == '"' || body.byte(i) == '\'') { i += 1 }
+                let s0 = i
+                while i < body.len() {
+                    let b = body.byte(i)
+                    if b == '"' || b == '\'' || b == '>' || b == ' ' || b == '\n' { break }
+                    i += 1
+                }
+                if i > s0 { return body[s0..i].clone() }
+            }
+        }
+    }
+    // Check JS window.location.href = "..."
+    let markers: Vec<str> = ["location.href=", "location.href =", "window.location=", "window.location ="]
+    for mk in markers {
+        let p = low.find(mk) catch { NotFound => continue }
+        let i = p + mk.len()
+        while i < body.len() && body.byte(i) == ' ' { i += 1 }
+        if i < body.len() && (body.byte(i) == '"' || body.byte(i) == '\'') {
+            let quote = body.byte(i)
+            i += 1
+            let s0 = i
+            while i < body.len() && body.byte(i) != quote { i += 1 }
+            if i > s0 { return body[s0..i].clone() }
+        }
+    }
+    ""
+}
+
+priv fn resolve_url(base_url: str, loc: str) -> str {
+    let l = loc.trim()
+    if l.starts_with("http://") || l.starts_with("https://") {
+        return l
+    }
+    if l.starts_with("//") {
+        return "https:$l"
+    }
+    let scheme = if base_url.starts_with("https://") { "https" } else { "http" }
+    let host = opendomain.site.extract_host_from_url(base_url)
+    if l.starts_with("/") {
+        "$scheme://$host$l"
+    } else {
+        "$scheme://$host/$l"
+    }
+}
+
+priv fn probe_footprint(domain: str) -> (Vec<str>, str, str) needs { http.Client } {
+    let hosts: Vec<str> = []
+    let body = ""
+    let final_host = domain.clone()
+    let url = "http://$domain/"
+    let ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+    let hop: u64 = 0
+    while hop < 6 {
+        let opts = http.RequestOptions {
+            headers: [("User-Agent", ua.clone()), ("Accept", "text/html,*/*")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 6_000, total_ms: 8_000, idle_ms: 6_000 }),
+        }
+        let resp_opt: Option<http.ClientResponse> = try {
+            .Some(http.Client.get(url, opts)?)
+        } catch {
+            _ => .None
+        }
+        if resp_opt is .Some(resp) {
+            if resp.status >= 300u16 && resp.status < 400u16 {
+                if resp.header("location") is .Some(loc) {
+                    url = resolve_url(url, loc)
+                    let h = opendomain.site.extract_host_from_url(url)
+                    if h.len() > 0 && !hosts.contains(h) { hosts.push(h) }
+                    hop += 1
+                    continue
+                }
+            }
+            let txt = resp.text() catch { _ => "" }
+            let cut = if txt.len() > 98304 { txt.floor_char_boundary(98304) } else { txt.len() }
+            body = txt[0..cut].clone()
+            final_host = opendomain.site.extract_host_from_url(url)
+            let next_loc = extract_js_or_meta_redirect(body)
+            if next_loc.len() > 0 && hop < 5 {
+                url = resolve_url(url, next_loc)
+                let h = opendomain.site.extract_host_from_url(url)
+                if h.len() > 0 && !hosts.contains(h) { hosts.push(h) }
+                hop += 1
+                continue
+            }
+            break
+        } else {
+            if url.starts_with("http://") && hop == 0 {
+                url = "https://$domain/"
+                hop += 1
+                continue
+            }
+            break
+        }
+    }
+    (hosts, body, final_host)
+}
+
+priv fn add_passive_listing(mut listings: Vec<opendomain.types.AftermarketListing>, d: str, id: str, evidence: str) {
+    // GoDaddy for-sale pages mirror Afternic inventory: fold into Afternic rather than duplicating
+    if id == "godaddy" {
+        for i in 0..listings.len() {
+            if listings[i].market == "afternic" {
+                if !listings[i].evidence.contains("GoDaddy") {
+                    listings[i].evidence = "${listings[i].evidence}; also on GoDaddy ($evidence)"
+                }
+                return
+            }
+        }
+    }
+    for l in listings {
+        if l.market == id { return }
+    }
+    let meta = market_url(id, d)
+    listings.push(opendomain.types.AftermarketListing {
+        market: meta.id,
+        name: meta.name,
+        url: meta.url,
+        price_usd: -1,
+        kind: "listed",
+        min_offer_usd: -1,
+        evidence: evidence.clone(),
+    })
+}
+
+pub fn detect(domain_in: str) -> opendomain.types.AftermarketResult needs { http.Client } {
+    let d = opendomain.core.domain_to_ascii(domain_in)
+    let psl = opendomain.core.split_psl(d)
+    let zone = if psl.apex.len() > 0 { psl.apex } else { d.clone() }
+    let ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+
+    // Fetch Afternic + Sedo direct APIs concurrently
+    let af_opts = http.RequestOptions {
+        headers: [("User-Agent", ua.clone()), ("Accept", "text/html")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 7_000, total_ms: 10_000, idle_ms: 7_000 }),
+    }
+    let se_opts = http.RequestOptions {
+        headers: [("User-Agent", ua.clone()), ("Accept", "application/json")],
+        timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 7_000, total_ms: 10_000, idle_ms: 7_000 }),
+    }
+    let req_af = http.ClientRequest.get("https://www.afternic.com/domain/$d").with_options(af_opts) catch { _ => http.ClientRequest.get("https://www.afternic.com/domain/$d") }
+    let req_se = http.ClientRequest.get("https://sedo.com/api/domain-details/information/$d").with_options(se_opts) catch { _ => http.ClientRequest.get("https://sedo.com/api/domain-details/information/$d") }
+    let api_resps = http.Client.execute_all([req_af, req_se], 2u64)
+
+    let listings: Vec<opendomain.types.AftermarketListing> = []
+    let has_direct_data = false
+    if api_resps.len() >= 1 {
+        match api_resps[0] {
+            std.Result.Ok { value } => {
+                if value.status >= 200u16 && value.status < 300u16 {
+                    let html = value.text() catch { _ => "" }
+                    if parse_afternic_html(d, html) is .Some(l) {
+                        listings.push(l)
+                        has_direct_data = true
+                    }
+                }
+            }
+            std.Result.Err { .. } => ()
+        }
+    }
+    if api_resps.len() >= 2 {
+        match api_resps[1] {
+            std.Result.Ok { value } => {
+                if value.status >= 200u16 && value.status < 300u16 {
+                    let body = value.text() catch { _ => "" }
+                    if parse_sedo_json(d, body) is .Some(l) {
+                        listings.push(l)
+                        has_direct_data = true
+                    }
+                }
+            }
+            std.Result.Err { .. } => ()
+        }
+    }
+
+    // Passive footprints: NS + redirect chain + lander links
+    let (ns, _, _) = opendomain.dns.query_ns_clean(zone)
+    for n in ns {
+        let mid = market_for_ns(n)
+        if mid.len() > 0 {
+            add_passive_listing(mut listings, d, mid, "nameserver $n")
+        }
+    }
+
+    let (hosts, body, final_host) = probe_footprint(d)
+    for h in hosts {
+        let mid = market_for_host(h)
+        if mid.len() > 0 {
+            add_passive_listing(mut listings, d, mid, "redirects to $h")
+        }
+    }
+
+    let text = opendomain.site.strip_html_tags(body)
+    let low_text = opendomain.core.to_lower_ascii(text)
+    let has_sale_cue = opendomain.site.match_sale_phrase(low_text).len() > 0 || low_text.contains("for sale") || hosts.len() > 0
+    if has_sale_cue {
+        let link_ids = markets_in_links(body)
+        for mid in link_ids {
+            let meta = market_url(mid, d)
+            add_passive_listing(mut listings, d, mid, "lander links to ${meta.name}")
+        }
+    }
+
+    let own_page = final_host == d || final_host == "www.$d" || market_for_host(final_host).len() == 0
+    let lander_price: i64 = if own_page { extract_lander_price(text) } else { -1 }
+    if lander_price > 0 && listings.len() == 0 {
+        listings.push(opendomain.types.AftermarketListing {
+            market: "lander",
+            name: "Seller's page",
+            url: "http://$d/",
+            price_usd: lander_price,
+            kind: "buy now",
+            min_offer_usd: -1,
+            evidence: "price on the domain's own page",
+        })
+    } else if lander_price > 0 && !has_direct_data {
+        for i in 0..listings.len() {
+            if listings[i].price_usd < 0 && listings[i].kind == "listed" {
+                listings[i].price_usd = lander_price
+            }
+        }
+    }
+
+    let cheapest: i64 = -1
+    for l in listings {
+        if l.price_usd > 0 && (cheapest < 0 || l.price_usd < cheapest) {
+            cheapest = l.price_usd
+        }
+    }
+
+    opendomain.types.AftermarketResult {
+        domain: d,
+        for_sale: listings.len() > 0,
+        cheapest_usd: cheapest,
+        lander_price_usd: lander_price,
+        listings: listings,
+        also_check: [
+            "Atom", "Spaceship", "Namecheap Market", "Efty", "HugeDomains",
+            "BuyDomains", "Dynadot Market", "BrandBucket", "DomainMarket",
+            "Porkbun Marketplace", "Sav",
+        ],
+    }
+}

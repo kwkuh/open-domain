@@ -1,0 +1,504 @@
+namespace opendomain.site
+
+// Site Status Classifier (ported & calibrated from dotdb-dashboard/src/lib/site/classify.ts).
+// Classifies registered domains into: active | parked | for-sale | inactive,
+// with a crisp human-readable `why` reason.
+// Key calibrated rules:
+// - DoH NS check first (handles networks where UDP 53 is blocked)
+// - 401/403/429 bot walls still count as `active` (someone runs a real site behind WAF)
+// - Distinguishes `for-sale` from `parked` and catches nginx/apache/cpanel placeholders
+
+priv fn host_matches(host_in: str, patterns: Vec<str>) -> bool {
+    let h = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(host_in))
+    for p in patterns {
+        if h == p || h.ends_with(".$p") {
+            return true
+        }
+    }
+    false
+}
+
+pub fn sale_ns_list() -> Vec<str> {
+    [
+        "afternic.com", "dan.com", "undeveloped.com", "hugedomains.com",
+        "huge-domains.com", "domainmarket.com", "uniregistrymarket.link",
+        "launch1.spaceship.net", "launch2.spaceship.net",
+    ]
+}
+
+pub fn parking_ns_list() -> Vec<str> {
+    [
+        "afternic.com", "sedoparking.com", "bodis.com", "parkingcrew.net",
+        "above.com", "dan.com", "undeveloped.com", "parklogic.com",
+        "namebrightdns.com", "uniregistrymarket.link", "domainmarket.com",
+        "huge-domains.com", "hugedomains.com", "smartname.com", "voodoo.com",
+        "ztomy.com", "dns-parking.com", "eftydns.com", "efty.com",
+    ]
+}
+
+pub fn sale_redirect_hosts() -> Vec<str> {
+    [
+        "afternic.com", "dan.com", "undeveloped.com", "hugedomains.com",
+        "huge-domains.com", "domainmarket.com", "uniregistrymarket.link",
+        "sedo.com", "godaddy.com", "atom.com", "squadhelp.com",
+        "spaceship.com", "namecheap.com", "buydomains.com", "brandbucket.com",
+        "sav.com", "efty.com",
+    ]
+}
+
+pub fn extract_host_from_url(url: str) -> str {
+    let u = url.trim()
+    let rest = if u.starts_with("https://") {
+        u[8..u.len()].clone()
+    } else if u.starts_with("http://") {
+        u[7..u.len()].clone()
+    } else {
+        u
+    }
+    let end = rest.len()
+    let slash = rest.find("/") catch { NotFound => end }
+    let q = rest.find("?") catch { NotFound => end }
+    let cut = if slash < q { slash } else { q }
+    let host_port = rest[0..cut].clone()
+    let colon = host_port.find(":") catch { NotFound => host_port.len() }
+    opendomain.core.to_lower_ascii(host_port[0..colon].clone())
+}
+
+priv fn bytes_match_at(b: [u8], at: u64, needle: str) -> bool {
+    let nb = std.bytes.of_str(needle)
+    if at + nb.len() > b.len() { return false }
+    for j in 0..nb.len() {
+        if b[at + j] != nb[j] { return false }
+    }
+    true
+}
+
+priv fn bytes_find_from(b: [u8], from: u64, needle: str) -> Option<u64> {
+    let nb = std.bytes.of_str(needle)
+    if nb.len() == 0 || from + nb.len() > b.len() { return .None }
+    let limit = b.len() - nb.len()
+    let i = from
+    while i <= limit {
+        if bytes_match_at(b, i, needle) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn strip_html_tags(html: str) -> str {
+    let n = html.len()
+    let cap: u64 = if n > 49152 { 49152 } else { n }
+    let safe_cap = html.floor_char_boundary(cap)
+    let slice = html[0..safe_cap].clone()
+    let low = opendomain.core.to_lower_ascii(slice)
+    let sb = std.bytes.of_str(slice)
+    let lb = std.bytes.of_str(low)
+    let len = if sb.len() < lb.len() { sb.len() } else { lb.len() }
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let i: u64 = 0
+    let in_tag = false
+    let prev_space = true
+    while i < len {
+        if !in_tag && lb[i] == '<' {
+            if bytes_match_at(lb, i, "<script") {
+                if bytes_find_from(lb, i + 7, "</script>") is .Some(end_pos) {
+                    i = end_pos + 9
+                    continue
+                }
+                break
+            }
+            if bytes_match_at(lb, i, "<style") {
+                if bytes_find_from(lb, i + 6, "</style>") is .Some(end_pos) {
+                    i = end_pos + 8
+                    continue
+                }
+                break
+            }
+            if bytes_match_at(lb, i, "<noscript") {
+                if bytes_find_from(lb, i + 9, "</noscript>") is .Some(end_pos) {
+                    i = end_pos + 11
+                    continue
+                }
+                break
+            }
+        }
+        let b = sb[i]
+        if b == '<' {
+            in_tag = true
+            if !prev_space {
+                out.push_byte(' ')
+                prev_space = true
+            }
+        } else if b == '>' {
+            in_tag = false
+        } else if !in_tag {
+            if b == ' ' || b == '\n' || b == '\r' || b == '\t' {
+                if !prev_space {
+                    out.push_byte(' ')
+                    prev_space = true
+                }
+            } else {
+                out.push_byte(b)
+                prev_space = false
+            }
+        }
+        i += 1
+    }
+    let res = out.to_str() catch { std.Malformed { .. } => "" }
+    res.replace("&nbsp;", " ").replace("&#160;", " ").trim()
+}
+
+pub fn extract_title(html: str) -> str {
+    let low = opendomain.core.to_lower_ascii(html)
+    let lb = std.bytes.of_str(low)
+    let hb = std.bytes.of_str(html)
+    let .Some(start) = bytes_find_from(lb, 0, "<title") else { return "" }
+    let .Some(gt) = bytes_find_from(lb, start + 6, ">") else { return "" }
+    let content_start = gt + 1
+    let .Some(end_pos) = bytes_find_from(lb, content_start, "</title>") else { return "" }
+    if end_pos > hb.len() || content_start >= end_pos { return "" }
+    let buf = std.bytes.Bytes.with_capacity(end_pos - content_start)
+    buf.push_bytes(hb[content_start..end_pos])
+    let raw = (buf.to_str() catch { std.Malformed { .. } => "" }).trim()
+    let clean = raw
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("\n", " ")
+        .replace("\r", " ")
+        .trim()
+    if clean.len() > 200 {
+        let cut = clean.floor_char_boundary(200)
+        clean[0..cut].clone()
+    } else {
+        clean
+    }
+}
+
+pub fn match_sale_phrase(low_text: str) -> str {
+    let phrases: Vec<str> = [
+        "is for sale",
+        "domain is for sale",
+        "domain name is for sale",
+        "domain for sale",
+        "buy this domain",
+        "make an offer",
+        "make a offer",
+        "this domain may be for sale",
+        "this domain is for sale",
+        "purchase this domain",
+        "inquire about this domain",
+        "is available for purchase",
+    ]
+    for p in phrases {
+        if low_text.contains(p) {
+            return p.clone()
+        }
+    }
+    ""
+}
+
+pub fn match_park_phrase(low_text: str) -> str {
+    let phrases: Vec<str> = [
+        "domain is parked",
+        "domain parked",
+        "parked free",
+        "this domain has been registered",
+        "related searches",
+        "coming soon",
+    ]
+    for p in phrases {
+        if low_text.contains(p) {
+            return p.clone()
+        }
+    }
+    ""
+}
+
+priv fn match_placeholder_phrase(low_text: str) -> str {
+    let phrases: Vec<str> = [
+        "welcome to nginx",
+        "apache2 ubuntu default page",
+        "apache2 debian default page",
+        "apache default page",
+        "it works!",
+        "test page for the apache",
+        "test page for nginx",
+        "index of /",
+        "default web site page",
+        "cpanel",
+        "plesk",
+        "website is under construction",
+        "site is under construction",
+        "site under construction",
+        "account has been suspended",
+        "account suspended",
+        "domain is not configured",
+        "domain not configured",
+        "no website is configured",
+        "no website configured",
+        "future home of",
+        "web hosting by",
+    ]
+    for p in phrases {
+        if low_text.contains(p) {
+            return p.clone()
+        }
+    }
+    ""
+}
+
+pub fn classify_from_parts(
+    domain: str,
+    nameservers: Vec<str>,
+    http_status: u16,
+    final_host: str,
+    body: str,
+    fetch_error: str,
+) -> opendomain.types.SiteStatusResult {
+    let sale_ns = ""
+    let park_ns = ""
+    let s_list = sale_ns_list()
+    let p_list = parking_ns_list()
+    for ns in nameservers {
+        if sale_ns.len() == 0 && host_matches(ns, s_list.clone()) {
+            sale_ns = ns.clone()
+        }
+        if park_ns.len() == 0 && host_matches(ns, p_list.clone()) {
+            park_ns = ns.clone()
+        }
+    }
+    if sale_ns.len() > 0 {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "for-sale",
+            why: "nameserver $sale_ns",
+            http_status: http_status,
+            title: "",
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    if fetch_error.len() > 0 && http_status == 0u16 {
+        if park_ns.len() > 0 {
+            return opendomain.types.SiteStatusResult {
+                domain: domain.clone(),
+                state: "parked",
+                why: "nameserver $park_ns",
+                http_status: 0u16,
+                title: "",
+                final_host: final_host.clone(),
+                nameservers: nameservers.clone(),
+            }
+        }
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "inactive",
+            why: "no website ($fetch_error)",
+            http_status: 0u16,
+            title: "",
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+
+    let title = extract_title(body)
+    let text = strip_html_tags(body)
+    let combined = opendomain.core.to_lower_ascii("$title $text")
+
+    if final_host.len() > 0 && final_host != domain && final_host != "www.$domain" && host_matches(final_host, sale_redirect_hosts()) {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "for-sale",
+            why: "redirects to $final_host",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    let sale_hit = match_sale_phrase(combined)
+    if sale_hit.len() > 0 {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "for-sale",
+            why: "page says \"$sale_hit\"",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    if park_ns.len() > 0 {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "parked",
+            why: "nameserver $park_ns",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    if final_host.len() > 0 && host_matches(final_host, p_list) {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "parked",
+            why: "redirects to $final_host",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    let park_hit = match_park_phrase(combined)
+    if park_hit.len() > 0 {
+        let max_len: u64 = if park_hit == "coming soon" { 800 } else { 4000 }
+        if text.len() < max_len {
+            return opendomain.types.SiteStatusResult {
+                domain: domain.clone(),
+                state: "parked",
+                why: "page says \"$park_hit\"",
+                http_status: http_status,
+                title: title,
+                final_host: final_host.clone(),
+                nameservers: nameservers.clone(),
+            }
+        }
+    }
+
+    if http_status >= 500u16 {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "inactive",
+            why: "server error $http_status",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    if http_status == 404u16 || http_status == 410u16 {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "inactive",
+            why: "home page $http_status",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    let holder = match_placeholder_phrase(combined)
+    if holder.len() > 0 && text.len() < 3000 {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "inactive",
+            why: "placeholder: \"$holder\"",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    let low_body = opendomain.core.to_lower_ascii(body)
+    if text.len() < 40 && http_status < 400u16 && !low_body.contains("<script") {
+        return opendomain.types.SiteStatusResult {
+            domain: domain.clone(),
+            state: "inactive",
+            why: "empty page",
+            http_status: http_status,
+            title: title,
+            final_host: final_host.clone(),
+            nameservers: nameservers.clone(),
+        }
+    }
+    let why = if title.len() > 0 {
+        let cut = if title.len() > 80 { title.floor_char_boundary(80) } else { title.len() }
+        "\"${title[0..cut]}\""
+    } else {
+        "answers $http_status"
+    }
+    opendomain.types.SiteStatusResult {
+        domain: domain.clone(),
+        state: "active",
+        why: why,
+        http_status: http_status,
+        title: title,
+        final_host: final_host.clone(),
+        nameservers: nameservers.clone(),
+    }
+}
+
+pub fn classify(domain_in: str) -> opendomain.types.SiteStatusResult needs { http.Client } {
+    let domain = opendomain.core.domain_to_ascii(domain_in)
+    let psl = opendomain.core.split_psl(domain)
+    let zone = if psl.apex.len() > 0 { psl.apex } else { domain.clone() }
+    let (ns, is_nx, answered) = opendomain.dns.query_ns_clean(zone)
+    if answered && (is_nx || ns.len() == 0) {
+        return opendomain.types.SiteStatusResult {
+            domain: domain,
+            state: "inactive",
+            why: "no nameservers",
+            http_status: 0u16,
+            title: "",
+            final_host: "",
+            nameservers: [],
+        }
+    }
+    // Check sale NS early before hitting HTTP
+    let s_list = sale_ns_list()
+    for n in ns {
+        if host_matches(n, s_list.clone()) {
+            return opendomain.types.SiteStatusResult {
+                domain: domain,
+                state: "for-sale",
+                why: "nameserver $n",
+                http_status: 0u16,
+                title: "",
+                final_host: "",
+                nameservers: ns,
+            }
+        }
+    }
+
+    let schemes: Vec<str> = ["https", "http"]
+    let status: u16 = 0u16
+    let final_host = domain.clone()
+    let body = ""
+    let last_err = "no answer"
+    for scheme in schemes {
+        let url = "$scheme://$domain/"
+        let opts = http.RequestOptions {
+            headers: [
+                ("User-Agent", "Mozilla/5.0 (compatible; open-domain/0.2)"),
+                ("Accept", "text/html,*/*"),
+            ],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 6_000, total_ms: 8_000, idle_ms: 6_000 }),
+        }
+        let req = http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) }
+        let fetched: Option<(u16, str, str)> = try {
+            let resp = http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 5u32 })?
+            let txt = resp.text() catch { _ => "" }
+            let cut = if txt.len() > 49152 { txt.floor_char_boundary(49152) } else { txt.len() }
+            let fh = if resp.url.len() > 0 { extract_host_from_url(resp.url) } else { domain.clone() }
+            .Some((resp.status, fh, txt[0..cut].clone()))
+        } catch {
+            err => {
+                last_err = err.describe()
+                .None
+            }
+        }
+        if fetched is .Some(v) {
+            status = v.0
+            final_host = v.1
+            body = v.2
+            last_err = ""
+            break
+        }
+    }
+    classify_from_parts(domain, ns, status, final_host, body, last_err)
+}

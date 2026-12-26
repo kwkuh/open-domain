@@ -1,0 +1,658 @@
+namespace opendomain.hosting
+
+// Hosting, CDN, Network (Team Cymru ASN via DoH + direct RIR RDAP), DNS & Email
+// provider intelligence (ported from dotdb-dashboard/src/lib/hosting).
+// Evidence precedence: CNAME > HTTP Header > ASN > Network owner.
+// Uses direct RIR RDAP endpoints (ARIN/RIPE/APNIC/LACNIC/AFRINIC) instead of
+// rdap.org which blocks server-side clients with HTTP 403.
+
+priv fn provider_by_asn(asn: u64) -> (str, str) {
+    match asn {
+        13335 | 209242 => ("Cloudflare", "CDN")
+        54113 => ("Fastly", "CDN")
+        20940 | 16625 => ("Akamai", "CDN")
+        60068 => ("CDN77", "CDN")
+        16509 | 14618 => ("Amazon Web Services", "Cloud")
+        15169 => ("Google", "Cloud")
+        396982 => ("Google Cloud", "Cloud")
+        8075 => ("Microsoft Azure", "Cloud")
+        31898 => ("Oracle Cloud", "Cloud")
+        45102 => ("Alibaba Cloud", "Cloud")
+        132203 | 45090 => ("Tencent Cloud", "Cloud")
+        14061 => ("DigitalOcean", "VPS")
+        24940 | 213230 | 212317 => ("Hetzner", "VPS")
+        16276 => ("OVHcloud", "VPS")
+        63949 => ("Akamai Cloud (Linode)", "VPS")
+        20473 => ("Vultr", "VPS")
+        51167 => ("Contabo", "VPS")
+        12876 => ("Scaleway", "VPS")
+        60781 => ("Leaseweb", "VPS")
+        40509 => ("Fly.io", "Platform")
+        36459 => ("GitHub", "Platform")
+        47583 => ("Hostinger", "Hosting")
+        17451 => ("Biznet", "Network")
+        7713 => ("Telkom Indonesia", "Network")
+        _ => ("", "")
+    }
+}
+
+priv fn match_host_suffix(host_in: str, suffix: str) -> bool {
+    let h = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(host_in))
+    h == suffix || h.ends_with(".$suffix") || h.contains(suffix)
+}
+
+priv fn provider_by_cname(cname: str) -> (str, str) {
+    if match_host_suffix(cname, "vercel-dns.com") || match_host_suffix(cname, "vercel.app") { return ("Vercel", "Platform") }
+    if match_host_suffix(cname, "netlify.app") || match_host_suffix(cname, "netlify.com") { return ("Netlify", "Platform") }
+    if match_host_suffix(cname, "github.io") { return ("GitHub Pages", "Platform") }
+    if match_host_suffix(cname, "pages.dev") { return ("Cloudflare Pages", "Platform") }
+    if match_host_suffix(cname, "workers.dev") { return ("Cloudflare Workers", "Platform") }
+    if match_host_suffix(cname, "herokudns.com") || match_host_suffix(cname, "herokuapp.com") { return ("Heroku", "Platform") }
+    if match_host_suffix(cname, "fly.dev") { return ("Fly.io", "Platform") }
+    if match_host_suffix(cname, "onrender.com") { return ("Render", "Platform") }
+    if match_host_suffix(cname, "up.railway.app") { return ("Railway", "Platform") }
+    if match_host_suffix(cname, "azurewebsites.net") { return ("Azure App Service", "Platform") }
+    if match_host_suffix(cname, "azureedge.net") { return ("Azure CDN", "CDN") }
+    if match_host_suffix(cname, "azurefd.net") { return ("Azure Front Door", "CDN") }
+    if match_host_suffix(cname, "cloudfront.net") { return ("Amazon CloudFront", "CDN") }
+    if match_host_suffix(cname, "elb.amazonaws.com") { return ("AWS Elastic Load Balancing", "Cloud") }
+    if match_host_suffix(cname, "s3-website") { return ("Amazon S3", "Cloud") }
+    if match_host_suffix(cname, "appspot.com") { return ("Google App Engine", "Platform") }
+    if match_host_suffix(cname, "ghs.googlehosted.com") { return ("Google Sites", "Platform") }
+    if match_host_suffix(cname, "fastly.net") { return ("Fastly", "CDN") }
+    if match_host_suffix(cname, "edgekey.net") || match_host_suffix(cname, "akamaiedge.net") { return ("Akamai", "CDN") }
+    if match_host_suffix(cname, "myshopify.com") { return ("Shopify", "Platform") }
+    if match_host_suffix(cname, "wixdns.net") { return ("Wix", "Platform") }
+    if match_host_suffix(cname, "squarespace.com") { return ("Squarespace", "Platform") }
+    if match_host_suffix(cname, "wpengine.com") { return ("WP Engine", "Hosting") }
+    if match_host_suffix(cname, "framer.app") { return ("Framer", "Platform") }
+    if match_host_suffix(cname, "webflow.io") || match_host_suffix(cname, "proxy-ssl.webflow.com") { return ("Webflow", "Platform") }
+    ("", "")
+}
+
+pub fn dns_provider_for_ns(ns: str) -> str {
+    if match_host_suffix(ns, "ns.cloudflare.com") || match_host_suffix(ns, "foundationdns.") || match_host_suffix(ns, "cloudflare.net") { return "Cloudflare" }
+    if match_host_suffix(ns, "awsdns") { return "Amazon Route 53" }
+    if match_host_suffix(ns, "nsone.net") { return "NS1" }
+    if match_host_suffix(ns, "googledomains.com") || match_host_suffix(ns, "ns-cloud") { return "Google Cloud DNS" }
+    if match_host_suffix(ns, "azure-dns") { return "Azure DNS" }
+    if match_host_suffix(ns, "domaincontrol.com") { return "GoDaddy" }
+    if match_host_suffix(ns, "digitalocean.com") { return "DigitalOcean" }
+    if match_host_suffix(ns, "hetzner.com") || match_host_suffix(ns, "hetzner.de") || match_host_suffix(ns, "your-server.de") { return "Hetzner" }
+    if match_host_suffix(ns, "vercel-dns.com") || match_host_suffix(ns, "zeit-world.") { return "Vercel" }
+    if match_host_suffix(ns, "idcloudhost.com") { return "IDCloudHost" }
+    if match_host_suffix(ns, "niagahoster.com") { return "Niagahoster" }
+    if match_host_suffix(ns, "rumahweb.com") { return "Rumahweb" }
+    if match_host_suffix(ns, "netlify.com") { return "Netlify" }
+    if match_host_suffix(ns, "dnsimple.com") { return "DNSimple" }
+    if match_host_suffix(ns, "registrar-servers.com") { return "Namecheap" }
+    if match_host_suffix(ns, "ovh.net") { return "OVHcloud" }
+    if match_host_suffix(ns, "dns-parking.com") { return "Hostinger" }
+    if match_host_suffix(ns, "akam.net") { return "Akamai" }
+    if match_host_suffix(ns, "ultradns") { return "UltraDNS" }
+    if match_host_suffix(ns, "dynect.net") { return "Dyn" }
+    if match_host_suffix(ns, "wixdns.net") { return "Wix" }
+    if match_host_suffix(ns, "afternic.com") { return "Afternic (parked)" }
+    if match_host_suffix(ns, "sedoparking.com") { return "Sedo (parked)" }
+    if match_host_suffix(ns, "bodis.com") { return "Bodis (parked)" }
+    ""
+}
+
+pub fn email_provider_for_mx(mx: str) -> str {
+    if match_host_suffix(mx, "google.com") || match_host_suffix(mx, "googlemail.com") { return "Google Workspace" }
+    if match_host_suffix(mx, "mail.protection.outlook.com") || match_host_suffix(mx, "outlook.com") { return "Microsoft 365" }
+    if match_host_suffix(mx, "zoho.com") || match_host_suffix(mx, "zoho.eu") { return "Zoho Mail" }
+    if match_host_suffix(mx, "mx.cloudflare.net") { return "Cloudflare Email Routing" }
+    if match_host_suffix(mx, "mailgun.org") { return "Mailgun" }
+    if match_host_suffix(mx, "amazonses.com") { return "Amazon SES" }
+    if match_host_suffix(mx, "amazonaws.com") { return "Amazon WorkMail / SES" }
+    if match_host_suffix(mx, "protonmail.ch") { return "Proton Mail" }
+    if match_host_suffix(mx, "yandex.net") { return "Yandex Mail" }
+    if match_host_suffix(mx, "titan.email") { return "Titan" }
+    if match_host_suffix(mx, "hostinger.com") { return "Hostinger" }
+    if match_host_suffix(mx, "your-server.de") { return "Hetzner" }
+    if match_host_suffix(mx, "mxrouting.net") { return "MXroute" }
+    if match_host_suffix(mx, "messagingengine.com") { return "Fastmail" }
+    if match_host_suffix(mx, "icloud.com") { return "iCloud Mail" }
+    if match_host_suffix(mx, "secureserver.net") { return "GoDaddy" }
+    if match_host_suffix(mx, "pphosted.com") { return "Proofpoint" }
+    if match_host_suffix(mx, "mimecast.com") { return "Mimecast" }
+    ""
+}
+
+// Parse Team Cymru origin TXT: "13335 | 104.16.0.0/13 | US | arin | 2010-07-14"
+pub fn parse_cymru_origin(txt: str) -> (u64, str, str, str) {
+    let parts = txt.split("|")
+    if parts.len() < 4 { return (0, "", "", "") }
+    let asn_tok = parts[0].trim().split(" ")[0].trim()
+    let asn = std.num.parse_u64(asn_tok) catch { _ => 0 }
+    let prefix = parts[1].trim()
+    let country = parts[2].trim()
+    let rir = opendomain.core.to_lower_ascii(parts[3].trim())
+    (asn, prefix, country, rir)
+}
+
+// Parse Team Cymru ASN name TXT: "13335 | US | arin | 2010-07-14 | CLOUDFLARENET - Cloudflare, Inc., US"
+pub fn parse_cymru_asname(txt: str) -> str {
+    let parts = txt.split("|")
+    if parts.len() < 5 { return "" }
+    let raw = parts[4].trim()
+    let dash_opt: Option<u64> = try { .Some(raw.find(" - ")?) } catch { NotFound => .None }
+    let clean = if dash_opt is .Some(pos) {
+        raw[(pos + 3)..raw.len()].trim()
+    } else {
+        raw
+    }
+    // Strip trailing ", US"
+    if clean.len() > 4 && clean.byte(clean.len() - 4) == ',' && clean.byte(clean.len() - 3) == ' ' {
+        clean[0..(clean.len() - 4)].trim()
+    } else {
+        clean
+    }
+}
+
+priv fn rir_rdap_url(rir: str) -> str {
+    match rir {
+        "arin" => "https://rdap.arin.net/registry/ip/"
+        "ripencc" => "https://rdap.db.ripe.net/ip/"
+        "apnic" => "https://rdap.apnic.net/ip/"
+        "lacnic" => "https://rdap.lacnic.net/rdap/ip/"
+        "afrinic" => "https://rdap.afrinic.net/rdap/ip/"
+        _ => ""
+    }
+}
+
+priv fn extract_rdap_ip_org(body: str) -> (str, str, str) {
+    let raw = std.bytes.of_str(body)
+    try {
+        let cur = std.json.Cursor.new(raw)
+        let net_name = cur.str_or("name", "")?
+        let country = cur.str_or("country", "")?
+        let owner = ""
+        if cur.get_field("entities")? is .Some(arr_v) {
+            let arr = arr_v
+            while true {
+                let .Some(ent) = arr.next_elem()? else { break }
+                if ent.get_field("vcardArray")? is .Some(va_v) {
+                    let va = va_v
+                    let _tag = va.next_elem()?
+                    if va.next_elem()? is .Some(props_v) {
+                        let props = props_v
+                        let is_indiv = false
+                        let fn_val = ""
+                        while true {
+                            let .Some(p) = props.next_elem()? else { break }
+                            let .Some(kc) = p.next_elem()? else { continue }
+                            let k = kc.as_str() catch { std.json.Bad { .. } => "" }
+                            if k == "kind" || k == "fn" {
+                                let _p1 = p.next_elem()?
+                                let _p2 = p.next_elem()?
+                                if p.next_elem()? is .Some(vc) {
+                                    let v = vc.as_str() catch { std.json.Bad { .. } => "" }
+                                    if k == "kind" && opendomain.core.to_lower_ascii(v) == "individual" {
+                                        is_indiv = true
+                                    } else if k == "fn" {
+                                        fn_val = v
+                                    }
+                                }
+                            }
+                        }
+                        if !is_indiv && fn_val.len() > 0 && owner.len() == 0 {
+                            owner = fn_val
+                        }
+                    }
+                }
+            }
+        }
+        (net_name, owner, country)
+    } catch {
+        std.json.Bad { .. } => ("", "", "")
+    }
+}
+
+priv fn lookup_ip_cymru_rdap(ip: str) -> opendomain.types.HostingIpInfo needs { http.Client } {
+    let is_v6 = ip.contains(":")
+    let asn: u64 = 0
+    let as_name = ""
+    let prefix = ""
+    let country = ""
+    let rir = ""
+    let rev_dns = ""
+
+    if !is_v6 {
+        let parts = ip.split(".")
+        if parts.len() == 4 {
+            let rev = "${parts[3]}.${parts[2]}.${parts[1]}.${parts[0]}"
+            let origin_txts = opendomain.dns.query_txt_clean("$rev.origin.asn.cymru.com", "google")
+            if origin_txts.len() > 0 {
+                let (a, p, c, r) = parse_cymru_origin(origin_txts[0])
+                asn = a
+                prefix = p
+                country = c
+                rir = r
+            }
+            let ptrs = opendomain.dns.query_values("$rev.in-addr.arpa", "PTR", "google")
+            if ptrs.len() > 0 {
+                rev_dns = opendomain.dns.strip_trailing_dot(ptrs[0])
+            }
+            if asn > 0 {
+                let name_txts = opendomain.dns.query_txt_clean("AS$asn.asn.cymru.com", "google")
+                if name_txts.len() > 0 {
+                    as_name = parse_cymru_asname(name_txts[0])
+                }
+            }
+        }
+    }
+
+    // Direct RIR RDAP (never rdap.org)
+    let net_name = ""
+    let net_owner = ""
+    let bases: Vec<str> = if rir_rdap_url(rir).len() > 0 {
+        [rir_rdap_url(rir)]
+    } else {
+        ["https://rdap.arin.net/registry/ip/", "https://rdap.db.ripe.net/ip/", "https://rdap.apnic.net/ip/"]
+    }
+    for base in bases {
+        let opts = http.RequestOptions {
+            headers: [("Accept", "application/rdap+json, application/json"), ("User-Agent", "opendomain/0.2.0")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 5_000, total_ms: 7_000, idle_ms: 5_000 }),
+        }
+        let ok = try {
+            let resp = http.Client.get("$base$ip", opts)?
+            if resp.status >= 200u16 && resp.status < 300u16 {
+                let txt = resp.text()?
+                let (nn, no, cc) = extract_rdap_ip_org(txt)
+                net_name = nn
+                net_owner = no
+                if country.len() == 0 && cc.len() > 0 { country = cc }
+                true
+            } else {
+                false
+            }
+        } catch {
+            _ => false
+        }
+        if ok { break }
+    }
+
+    opendomain.types.HostingIpInfo {
+        ip: ip.clone(),
+        version: if is_v6 { "IPv6" } else { "IPv4" },
+        asn: asn,
+        as_name: as_name,
+        prefix: prefix,
+        country: country,
+        network_name: net_name,
+        network_owner: net_owner,
+        reverse_dns: rev_dns,
+    }
+}
+
+priv fn match_header_provider(resp: http.ClientResponse, mut signals: Vec<opendomain.types.HostingSignal>) -> (str, str, str) {
+    // Returns (platform_name, platform_category, cdn_name)
+    let plat = ""
+    let pcat = ""
+    let cdn = ""
+
+    if resp.header("cf-ray") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "cf-ray: $v -> Cloudflare" })
+        if cdn.len() == 0 { cdn = "Cloudflare" }
+    }
+    if resp.header("x-vercel-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-vercel-id: $v -> Vercel" })
+        if plat.len() == 0 { plat = "Vercel"; pcat = "Platform" }
+    }
+    if resp.header("x-nf-request-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-nf-request-id: $v -> Netlify" })
+        if plat.len() == 0 { plat = "Netlify"; pcat = "Platform" }
+    }
+    if resp.header("x-github-request-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-github-request-id: $v -> GitHub" })
+        if plat.len() == 0 { plat = "GitHub"; pcat = "Platform" }
+    }
+    if resp.header("x-amz-cf-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-amz-cf-id: $v -> Amazon CloudFront" })
+        if cdn.len() == 0 { cdn = "Amazon CloudFront" }
+    }
+    if resp.header("x-azure-ref") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-azure-ref: $v -> Azure Front Door" })
+        if cdn.len() == 0 { cdn = "Azure Front Door" }
+    }
+    if resp.header("fly-request-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "fly-request-id: $v -> Fly.io" })
+        if plat.len() == 0 { plat = "Fly.io"; pcat = "Platform" }
+    }
+    if resp.header("x-render-origin-server") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-render-origin-server: $v -> Render" })
+        if plat.len() == 0 { plat = "Render"; pcat = "Platform" }
+    }
+    if resp.header("x-railway-request-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-railway-request-id: $v -> Railway" })
+        if plat.len() == 0 { plat = "Railway"; pcat = "Platform" }
+    }
+    if resp.header("x-shopid") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-shopid: $v -> Shopify" })
+        if plat.len() == 0 { plat = "Shopify"; pcat = "Platform" }
+    }
+    if resp.header("x-wix-request-id") is .Some(v) {
+        signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-wix-request-id: $v -> Wix" })
+        if plat.len() == 0 { plat = "Wix"; pcat = "Platform" }
+    }
+    if resp.header("x-served-by") is .Some(v) {
+        if opendomain.core.to_lower_ascii(v).contains("cache-") {
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "x-served-by: $v -> Fastly" })
+            if cdn.len() == 0 { cdn = "Fastly" }
+        }
+    }
+    if resp.header("server") is .Some(sv) {
+        let sl = opendomain.core.to_lower_ascii(sv.trim())
+        if sl == "cloudflare" && cdn.len() == 0 {
+            cdn = "Cloudflare"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> Cloudflare" })
+        } else if sl.contains("akamai") && cdn.len() == 0 {
+            cdn = "Akamai"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> Akamai" })
+        } else if sl == "vercel" && plat.len() == 0 {
+            plat = "Vercel"; pcat = "Platform"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> Vercel" })
+        } else if sl.contains("netlify") && plat.len() == 0 {
+            plat = "Netlify"; pcat = "Platform"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> Netlify" })
+        } else if sl == "github.com" && plat.len() == 0 {
+            plat = "GitHub"; pcat = "Platform"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> GitHub" })
+        } else if (sl == "gws" || sl == "google frontend") && plat.len() == 0 {
+            plat = "Google"; pcat = "Cloud"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> Google" })
+        } else if sl.contains("amazons3") && plat.len() == 0 {
+            plat = "Amazon S3"; pcat = "Cloud"
+            signals.push(opendomain.types.HostingSignal { source: "Header", detail: "server: $sv -> Amazon S3" })
+        }
+    }
+    (plat, pcat, cdn)
+}
+
+pub fn lookup(host_in: str) -> opendomain.types.HostingResult needs { http.Client } {
+    let t0 = std.perf.now_ns()
+    let host = opendomain.core.domain_to_ascii(host_in)
+    let psl = opendomain.core.split_psl(host)
+    let zone = if psl.apex.len() > 0 { psl.apex } else { host.clone() }
+    let signals: Vec<opendomain.types.HostingSignal> = []
+    let notes: Vec<str> = []
+
+    let (nameservers, is_nx, answered) = opendomain.dns.query_ns_clean(zone)
+    if answered && is_nx {
+        let t1 = std.perf.now_ns()
+        let ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+        return opendomain.types.HostingResult {
+            host: host.clone(),
+            web_host: host,
+            provider_name: "",
+            provider_category: "",
+            provider_source: "",
+            cdn_name: "",
+            origin_masked: false,
+            cname: [],
+            ips: [],
+            http_status: 0u16,
+            http_server: "",
+            http_powered_by: "",
+            http_redirect: "",
+            http_error: "",
+            dns_provider: "",
+            nameservers: [],
+            email_provider: "",
+            mx_records: [],
+            listing_state: "",
+            listing_evidence: [],
+            signals: [],
+            notes: ["$zone is not registered (NXDOMAIN)."],
+            elapsed_ms: ms,
+        }
+    }
+
+    // Resolve web host: try apex, fallback to www.<zone> if apex has no A/AAAA/CNAME
+    let web_host = host.clone()
+    let a_vals = opendomain.dns.query_values(host, "A", "cloudflare")
+    let aaaa_vals = opendomain.dns.query_values(host, "AAAA", "cloudflare")
+    let cname_vals = opendomain.dns.query_values(host, "CNAME", "cloudflare")
+    if a_vals.len() == 0 && aaaa_vals.len() == 0 && cname_vals.len() == 0 && host == zone {
+        let www = "www.$zone"
+        let wa = opendomain.dns.query_values(www, "A", "cloudflare")
+        let waaaa = opendomain.dns.query_values(www, "AAAA", "cloudflare")
+        let wc = opendomain.dns.query_values(www, "CNAME", "cloudflare")
+        if wa.len() > 0 || waaaa.len() > 0 || wc.len() > 0 {
+            web_host = www.clone()
+            a_vals = wa
+            aaaa_vals = waaaa
+            cname_vals = wc
+            notes.push("$zone has no address of its own, so $www was checked.")
+        }
+    }
+
+    // Follow CNAME chain up to 6 hops
+    let chain: Vec<str> = []
+    for c in cname_vals {
+        let cl = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(c))
+        if cl.len() > 0 && !chain.contains(cl) { chain.push(cl) }
+    }
+    let hop: u64 = 0
+    while hop < 6 && chain.len() > 0 && a_vals.len() == 0 && aaaa_vals.len() == 0 {
+        let cur_t = chain[chain.len() - 1].clone()
+        let next_c = opendomain.dns.query_values(cur_t, "CNAME", "google")
+        if next_c.len() > 0 {
+            let nl = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(next_c[0]))
+            if nl.len() > 0 && !chain.contains(nl) {
+                chain.push(nl)
+                hop += 1
+                continue
+            }
+        }
+        a_vals = opendomain.dns.query_values(cur_t, "A", "google")
+        aaaa_vals = opendomain.dns.query_values(cur_t, "AAAA", "google")
+        break
+    }
+
+    let raw_ips: Vec<str> = []
+    for ip in a_vals {
+        if !raw_ips.contains(ip) && raw_ips.len() < 4 { raw_ips.push(ip.clone()) }
+    }
+    for ip in aaaa_vals {
+        if !raw_ips.contains(ip) && raw_ips.len() < 4 { raw_ips.push(ip.clone()) }
+    }
+
+    let ip_infos: Vec<opendomain.types.HostingIpInfo> = []
+    for ip in raw_ips {
+        ip_infos.push(lookup_ip_cymru_rdap(ip))
+    }
+
+    // Probe HTTP(S) headers + first 48KB body
+    let http_status: u16 = 0u16
+    let http_server = ""
+    let http_powered = ""
+    let http_redirect = ""
+    let http_error = ""
+    let body = ""
+    let hdr_plat = ""
+    let hdr_pcat = ""
+    let hdr_cdn = ""
+
+    let schemes: Vec<str> = ["https", "http"]
+    for scheme in schemes {
+        let opts = http.RequestOptions {
+            headers: [("User-Agent", "Mozilla/5.0 (compatible; open-domain/0.2)"), ("Accept", "text/html,*/*")],
+            timeout: .Some(http.ClientTimeout { connect_ms: 4_000, headers_ms: 6_000, total_ms: 8_000, idle_ms: 6_000 }),
+        }
+        let resp_opt: Option<http.ClientResponse> = try {
+            .Some(http.Client.get("$scheme://$web_host/", opts)?)
+        } catch {
+            err => {
+                if scheme == "http" { http_error = err.describe() }
+                .None
+            }
+        }
+        if resp_opt is .Some(resp) {
+            http_status = resp.status
+            http_server = resp.header("server").unwrap_or("")
+            http_powered = resp.header("x-powered-by").unwrap_or("")
+            http_redirect = resp.header("location").unwrap_or("")
+            let (hp, hc, hcdn) = match_header_provider(resp.clone(), mut signals)
+            hdr_plat = hp
+            hdr_pcat = hc
+            hdr_cdn = hcdn
+            let txt = resp.text() catch { _ => "" }
+            let cut = if txt.len() > 49152 { txt.floor_char_boundary(49152) } else { txt.len() }
+            body = txt[0..cut].clone()
+            http_error = ""
+            break
+        }
+    }
+
+    // Evidence precedence: CNAME > Header > ASN > Network
+    let plat_name = ""
+    let plat_cat = ""
+    let plat_src = ""
+    let cdn_name = ""
+
+    for c in chain {
+        let (pn, pc) = provider_by_cname(c)
+        if pn.len() > 0 {
+            signals.push(opendomain.types.HostingSignal { source: "CNAME", detail: "$c -> $pn" })
+            if pc == "CDN" {
+                if cdn_name.len() == 0 { cdn_name = pn }
+            } else if plat_name.len() == 0 {
+                plat_name = pn; plat_cat = pc; plat_src = "CNAME"
+            }
+        }
+    }
+    if hdr_cdn.len() > 0 && cdn_name.len() == 0 { cdn_name = hdr_cdn }
+    if hdr_plat.len() > 0 && plat_name.len() == 0 {
+        plat_name = hdr_plat; plat_cat = hdr_pcat; plat_src = "Header"
+    }
+
+    let first_asn: u64 = 0
+    let first_as_name = ""
+    let first_owner = ""
+    for info in ip_infos {
+        if info.asn > 0 && first_asn == 0 {
+            first_asn = info.asn
+            first_as_name = info.as_name.clone()
+        }
+        if info.network_owner.len() > 0 && first_owner.len() == 0 {
+            first_owner = info.network_owner.clone()
+        }
+    }
+    let (asn_name, asn_cat) = if first_asn > 0 { provider_by_asn(first_asn) } else { ("", "") }
+    if first_asn > 0 {
+        let det = if asn_name.len() > 0 { "AS$first_asn $first_as_name -> $asn_name" } else { "AS$first_asn $first_as_name" }
+        signals.push(opendomain.types.HostingSignal { source: "ASN", detail: det.trim() })
+        if asn_cat == "CDN" && cdn_name.len() == 0 { cdn_name = asn_name.clone() }
+    }
+    if first_owner.len() > 0 {
+        signals.push(opendomain.types.HostingSignal { source: "Network", detail: first_owner.clone() })
+    }
+
+    let prov_name = ""
+    let prov_cat = ""
+    let prov_src = ""
+    if plat_name.len() > 0 {
+        prov_name = plat_name.clone(); prov_cat = plat_cat.clone(); prov_src = plat_src.clone()
+    } else if asn_name.len() > 0 && asn_cat != "CDN" {
+        prov_name = asn_name.clone(); prov_cat = asn_cat.clone(); prov_src = "ASN"
+    } else if cdn_name.len() == 0 && (first_as_name.len() > 0 || first_owner.len() > 0) {
+        prov_name = if first_as_name.len() > 0 { first_as_name.clone() } else { first_owner.clone() }
+        prov_cat = "Network"
+        prov_src = "Network"
+    }
+
+    let origin_masked = cdn_name.len() > 0 && plat_name.len() == 0 && (asn_name.len() == 0 || asn_cat == "CDN")
+    if origin_masked {
+        notes.push("The site sits behind $cdn_name, which hides the origin server.")
+    }
+    if http_status >= 520u16 && http_status <= 530u16 && cdn_name == "Cloudflare" {
+        notes.push("Cloudflare answered $http_status: it could not reach the origin server.")
+    }
+    if ip_infos.len() == 0 {
+        notes.push("$web_host has no web IP address.")
+    }
+
+    // DNS & Email providers
+    let dns_prov = ""
+    for n in nameservers {
+        let p = dns_provider_for_ns(n)
+        if p.len() > 0 { dns_prov = p; break }
+    }
+    if dns_prov.len() == 0 && nameservers.len() > 0 {
+        dns_prov = opendomain.core.split_psl(nameservers[0]).apex
+    }
+    if nameservers.len() > 0 {
+        signals.push(opendomain.types.HostingSignal { source: "Nameserver", detail: "${nameservers[0]} -> $dns_prov" })
+    }
+
+    let raw_mx = opendomain.dns.query_values(zone, "MX", "cloudflare")
+    let mx_hosts: Vec<str> = []
+    for m in raw_mx {
+        let toks = m.trim().split(" ")
+        let ex = if toks.len() >= 2 { toks[1].clone() } else { toks[0].clone() }
+        let clean = opendomain.core.to_lower_ascii(opendomain.dns.strip_trailing_dot(ex))
+        if clean.len() > 0 && !mx_hosts.contains(clean) { mx_hosts.push(clean) }
+    }
+    let mail_prov = ""
+    for m in mx_hosts {
+        let p = email_provider_for_mx(m)
+        if p.len() > 0 { mail_prov = p; break }
+    }
+    if mail_prov.len() == 0 && mx_hosts.len() > 0 {
+        mail_prov = opendomain.core.split_psl(mx_hosts[0]).apex
+    }
+    if mx_hosts.len() > 0 {
+        signals.push(opendomain.types.HostingSignal { source: "MX", detail: "${mx_hosts[0]} -> $mail_prov" })
+    }
+
+    // Sales / parking signal
+    let site_check = opendomain.site.classify_from_parts(web_host, nameservers.clone(), http_status, web_host, body, http_error)
+    let listing_state = if site_check.state == "for-sale" {
+        "for sale"
+    } else if site_check.state == "parked" {
+        "parked"
+    } else {
+        ""
+    }
+    let listing_ev: Vec<str> = []
+    if listing_state.len() > 0 {
+        listing_ev.push(site_check.why.clone())
+        signals.push(opendomain.types.HostingSignal { source: "Page", detail: site_check.why })
+        if listing_state == "for sale" {
+            notes.push("This domain looks listed for sale.")
+        }
+    }
+
+    let t1 = std.perf.now_ns()
+    let ms = if t1 > t0 { (t1 - t0) / 1_000_000 } else { 0 }
+
+    opendomain.types.HostingResult {
+        host: host,
+        web_host: web_host,
+        provider_name: prov_name,
+        provider_category: prov_cat,
+        provider_source: prov_src,
+        cdn_name: cdn_name,
+        origin_masked: origin_masked,
+        cname: chain,
+        ips: ip_infos,
+        http_status: http_status,
+        http_server: http_server,
+        http_powered_by: http_powered,
+        http_redirect: http_redirect,
+        http_error: http_error,
+        dns_provider: dns_prov,
+        nameservers: nameservers,
+        email_provider: mail_prov,
+        mx_records: mx_hosts,
+        listing_state: listing_state,
+        listing_evidence: listing_ev,
+        signals: signals,
+        notes: notes,
+        elapsed_ms: ms,
+    }
+}

@@ -1,22 +1,28 @@
 ---
 name: opendomain
-description: Single-binary domain, RDAP, WHOIS, DNS, email security (SPF/DMARC/DKIM/RBL), web/headers, subdomain, Wayback archive, typosquat, CIDR, and wildcard dev-DNS toolkit written in Blood. Zero API key for all core tools; optional Exa Layer 2 web intelligence when EXA_API_KEY is set.
+description: Single-binary calibrated ~2,400-TLD DotDB, Afternic/Sedo aftermarket, hosting/CDN/ASN, site status, RDAP/WHOIS + EPP drop phase, ICANN Spec 5 reserved, DoH DNS + /24 propagation, email security (SPF/DMARC/DKIM/RBL), web/headers, crt.sh, Wayback, local HTTP console, wildcard dev-DNS, and 22-tool native MCP toolkit in Blood. Zero API key for all core tools; optional Exa Layer 2 when EXA_API_KEY is set.
 ---
 
 # Open-Domain (`opendomain`)
 
-Use `opendomain` whenever you need structured, fast domain, DNS, registration, email deliverability, web security, or reconnaissance data in a terminal or via MCP.
+Use `opendomain` whenever you need structured, calibrated domain, DotDB cross-TLD, aftermarket pricing, hosting/ASN, site status, RDAP/WHOIS, DNS, email deliverability, web security, or reconnaissance data in a terminal, local HTTP `/v1/*` API, or via MCP.
 
 ## Quick Reference (Always pass `--json` for machine parsing)
 
 ```sh
-# Registration, Availability & Cross-TLD
-opendomain rdap example.com --json
+# Calibrated DotDB (~2,400 IANA + Mozilla PSL extensions + Spec 5 + hacks), Aftermarket & Registration
+opendomain dotdb santai --all --json
+opendomain dotdb wafa --fast --json
+opendomain rdap wafa.st --json
+opendomain phase wafa.st --json
+opendomain aftermarket wafast.com --json
+opendomain site exa.ai --json
+opendomain hosting github.com --json
+opendomain reserved indonesia.shop --json
 opendomain check example.com example.ai example.sh --json
-opendomain dotdb blood --tlds com,ai,io,dev,sh,org --json
 opendomain tld id --json
 
-# DNS, Global Propagation & Diff
+# DNS, Global Propagation (/24 & /48 pool aware) & Diff
 opendomain dns example.com MX --resolver cloudflare --json
 opendomain prop example.com A --json
 opendomain diff example.com cloudflare google --json
@@ -34,17 +40,16 @@ opendomain web example.com --json
 opendomain audit example.com --json
 opendomain subs example.com --limit 100 --json
 opendomain archive example.com --json
-opendomain twist example.com --limit 50 --json
+opendomain twist example.com --limit 50 --check --json
 
-# Offline Utilities & Branding
+# Offline Utilities, Local Console, Drift Watch & Stateless Wildcard Dev-DNS
+opendomain serve --port 4825 --web ./web
 opendomain psl api.v2.toko.co.id --json
 opendomain punycode münchen.de --json
 opendomain cidr 192.168.10.42/24 --json
 opendomain hack fastai --json
 opendomain brand "open domain" --tlds com,ai,io,dev --check --json
 opendomain extract "visit https://docs.blood-lang.org and open-domain.com" --apex --json
-
-# Local Drift Monitoring & Stateless Wildcard Dev-DNS
 opendomain watch example.com --store .opendomain-watch.json --json
 opendomain dev-dns --bind 127.0.0.1 --port 5353 --suffix a-i.st
 
@@ -54,7 +59,7 @@ EXA_API_KEY=... opendomain history example.com --before 2025-01-01 --json
 EXA_API_KEY=... opendomain buyers example.com --json
 ```
 
-## Native MCP Server (stdio)
+## Native MCP Server (stdio, 22 Tools)
 
 Add to OpenCode, Claude Code, Cursor, or Antigravity MCP config:
 
@@ -72,4 +77,4 @@ Add to OpenCode, Claude Code, Cursor, or Antigravity MCP config:
 }
 ```
 
-All 15 core MCP tools (`domain_rdap`, `domain_check_bulk`, `domain_dotdb`, `domain_dns`, `domain_propagation`, `domain_mail_audit`, `domain_web_inspect`, `domain_audit`, `domain_subdomains`, `domain_archive`, `domain_ip_asn`, `domain_psl_punycode`, `domain_permutations`, `domain_hacks`, `domain_cidr`) work with **zero API key**. Setting `EXA_API_KEY` unlocks `domain_intel_exa`.
+All 21 core MCP tools (`domain_dotdb`, `domain_rdap`, `domain_phase`, `domain_aftermarket`, `domain_site_status`, `domain_hosting`, `domain_reserved`, `domain_check_bulk`, `domain_dns`, `domain_propagation`, `domain_mail_audit`, `domain_web_inspect`, `domain_audit`, `domain_subdomains`, `domain_archive`, `domain_ip_asn`, `domain_psl_punycode`, `domain_permutations`, `domain_lookalike_check`, `domain_hacks`, `domain_cidr`) work with **zero API key**. Setting `EXA_API_KEY` unlocks `domain_intel_exa`.

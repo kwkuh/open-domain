@@ -48,6 +48,119 @@ test "RFC 3492 punycode round-trips Unicode and emoji IDNs" {
     assert plain.ascii == "open-domain.com"
 }
 
+test "ICANN Spec 5 reserved-name rules catch country, 1/2-char, tagged, and ICANN labels" {
+    let r1 = opendomain.reserved.check_domain("indonesia.shop")
+    assert r1.reserved && r1.rule == "ICANN Spec 5 §6"
+
+    // Legacy gTLDs (com/net/org) allow country names and 2-char names
+    let r2 = opendomain.reserved.check_domain("indonesia.com")
+    assert !r2.reserved
+
+    let r3 = opendomain.reserved.check_domain("ab.com")
+    assert !r3.reserved
+
+    let r4 = opendomain.reserved.check_domain("ab.shop")
+    assert r4.reserved && r4.rule == "ICANN Spec 5 §2"
+
+    // ICANN operational labels reserved across all gTLDs
+    let r5 = opendomain.reserved.check_domain("rdds.shop")
+    assert r5.reserved && r5.rule == "ICANN Spec 5 §4-5"
+
+    // Tagged labels xx-- reserved except valid IDN xn--
+    let r6 = opendomain.reserved.check_domain("ab--test.com")
+    assert r6.reserved && r6.rule == "ICANN Spec 5 §3"
+
+    let r7 = opendomain.reserved.check_domain("xn--mnchen-3ya.de")
+    assert !r7.reserved
+
+    // Normal brand names are not reserved
+    let r8 = opendomain.reserved.check_domain("santai.ai")
+    assert !r8.reserved
+    let r9 = opendomain.reserved.check_domain("wafa.st")
+    assert !r9.reserved
+}
+
+test "EPP normalizer and 8-phase lifecycle drop estimator work on gTLDs and ccTLDs" {
+    assert opendomain.rdap.normalize_epp_status("clientTransferProhibited https://icann.org/epp#clientTransferProhibited") == "client transfer prohibited"
+    assert opendomain.rdap.normalize_epp_status("pendingDelete") == "pending delete"
+
+    // gTLD pending delete gets 5-day release window
+    let p1 = opendomain.rdap.compute_phase(true, false, "", ["pendingDelete"], "2026-12-01", "com", 20813)
+    assert p1.key == "pending-delete" && p1.drop_from.len() == 10 && p1.drop_by.len() == 10
+
+    // ccTLD pending delete omits drop dates (registry sets its own rules)
+    let p2 = opendomain.rdap.compute_phase(true, false, "", ["pendingDelete"], "2026-12-01", "st", 20813)
+    assert p2.key == "pending-delete" && p2.drop_from.len() == 0 && p2.drop_by.len() == 0
+
+    // Redemption phase on gTLD
+    let p3 = opendomain.rdap.compute_phase(true, false, "", ["redemptionPeriod"], "2026-11-01", "org", 20813)
+    assert p3.key == "redemption" && p3.drop_by.len() == 10
+
+    // Registry hold
+    let p4 = opendomain.rdap.compute_phase(true, false, "", ["serverHold"], "2027-05-01", "com", 20813)
+    assert p4.key == "on-hold" && p4.label == "Registry hold"
+
+    // Reserved
+    let p5 = opendomain.rdap.compute_phase(false, true, "country or territory name, reserved", [], "", "shop", 20813)
+    assert p5.key == "reserved"
+}
+
+test "WHOIS anti-trap parser rejects echoed Domain Name lines above No Object Found" {
+    // Classic whois.nic.ly trap: echoes Domain Name before saying No Object Found
+    let ly_trap = "Domain Name: santai.ly\n\nNo Object Found\n"
+    let r1 = opendomain.rdap.parse_whois_text("santai.ly", ly_trap, 20813)
+    assert r1.available && r1.status_label == "available"
+
+    // Real registration with evidence must NOT be marked available
+    let real_whois = "Domain Name: wafa.st\nRegistrar: NiceNIC\nCreation Date: 2024-01-10\nRegistry Expiry Date: 2027-01-10\nName Server: ns1.cloudflare.com\nDomain Status: clientTransferProhibited\n"
+    let r2 = opendomain.rdap.parse_whois_text("wafa.st", real_whois, 20813)
+    assert !r2.available && r2.registrar == "NiceNIC" && r2.nameservers.len() == 1
+    assert r2.epp_statuses.contains("client transfer prohibited")
+}
+
+test "Afternic, Sedo, and lander price parsers extract accurate USD prices with sanity guards" {
+    let af_html = "<html><head><script id=\"__NEXT_DATA__\" type=\"application/json\">{\"props\":{\"pageProps\":{\"profile\":{\"isForSale\":true,\"domain\":\"santai.com\",\"buyNow\":4888000000,\"minBid\":1000000000}}}}</script></head></html>"
+    let af = opendomain.aftermarket.parse_afternic_html("santai.com", af_html)
+    assert af is .Some(_)
+    if af is .Some(l) {
+        assert l.price_usd == 4888 && l.min_offer_usd == 1000 && l.kind == "buy now"
+    }
+
+    let sedo_json = r#"{"name":"wafa.com","domainPriceType":"buynow","buynow":{"priceOptions":{"price":249900,"priceMin":50000}}}"#
+    let se = opendomain.aftermarket.parse_sedo_json("wafa.com", sedo_json)
+    assert se is .Some(_)
+    if se is .Some(l) {
+        assert l.price_usd == 2499 && l.min_offer_usd == 500 && l.kind == "buy now"
+    }
+
+    // Lander price sanity check: real price passes, repeating digits 11111111 rejected
+    assert opendomain.aftermarket.extract_lander_price("Buy Now $$1,999 USD for this domain") == 1999
+    assert opendomain.aftermarket.extract_lander_price("Buy Now $$11111111 placeholder") == -1
+}
+
+test "Team Cymru ASN parser and site status classifier handle edge cases accurately" {
+    let (asn, pfx, cc, rir) = opendomain.hosting.parse_cymru_origin("13335 | 104.16.0.0/13 | US | arin | 2010-07-14")
+    assert asn == 13335 && pfx == "104.16.0.0/13" && cc == "US" && rir == "arin"
+    assert opendomain.hosting.parse_cymru_asname("13335 | US | arin | 2010-07-14 | CLOUDFLARENET - Cloudflare, Inc., US") == "Cloudflare, Inc."
+
+    // 403 WAF bot wall still counts as active site
+    let s1 = opendomain.site.classify_from_parts("exa.ai", ["ns1.cloudflare.com"], 403u16, "exa.ai", "<html><title>Just a moment</title><body>Access denied</body></html>", "")
+    assert s1.state == "active"
+
+    // Afternic NS immediately classifies as for-sale
+    let s2 = opendomain.site.classify_from_parts("sample.com", ["ns1.afternic.com"], 0u16, "", "", "timeout")
+    assert s2.state == "for-sale"
+
+    // Default nginx page classifies as inactive placeholder
+    let s3 = opendomain.site.classify_from_parts("idle.example", ["ns1.digitalocean.com"], 200u16, "idle.example", "<html><title>Welcome to nginx!</title><body>Welcome to nginx!</body></html>", "")
+    assert s3.state == "inactive"
+
+    // Multi-byte UTF-8 HTML (2/3/4-byte chars) with scripts/styles must never trap on boundaries
+    let utf8_html = "<html><head><title>Exa · München 日本語 🚀</title><style>body{color:red}</style></head><body><script>var x='é';</script><h1>Search the web 🚀 日本語</h1></body></html>"
+    let s4 = opendomain.site.classify_from_parts("exa.ai", ["cleo.ns.cloudflare.com"], 200u16, "exa.ai", utf8_html, "")
+    assert s4.state == "active" && s4.title.contains("Exa")
+}
+
 test "parse_cidr computes network, broadcast, mask, and RFC 1918 scope" {
     let c = opendomain.core.parse_cidr("192.168.10.42/24")?
     assert c.network == "192.168.10.0"
@@ -132,7 +245,6 @@ test "dev-dns stateless wildcard IPv4 parser and DNS wire encoder" {
     let ip3 = opendomain.devdns.parse_wildcard_ipv4("a-i.st", "a-i.st")
     assert ip3 is .None
 
-    // Build a minimal DNS query wire packet for 127.0.0.1.a-i.st (type A)
     let pkt = std.bytes.Bytes.new()
     pkt.push_u16_be(0x1234u16)
     pkt.push_u16_be(0x0100u16)
@@ -156,7 +268,6 @@ test "dev-dns stateless wildcard IPv4 parser and DNS wire encoder" {
         let resolved = opendomain.devdns.parse_wildcard_ipv4(q.qname, "a-i.st")
         let resp = opendomain.devdns.build_dns_response(pkt.view_of(), q, resolved, 300u32)
         let rb = resp.view_of()
-        // ANCOUNT == 1 and last 4 bytes == 127.0.0.1
         assert rb[7] == 1u8
         let n = rb.len()
         assert rb[n - 4] == 127u8 && rb[n - 3] == 0u8 && rb[n - 2] == 0u8 && rb[n - 1] == 1u8
@@ -180,6 +291,12 @@ test "typed effect http.Client.Stub replays DoH DNS, RDAP, and Exa offline" {
 
         let rdap_r = opendomain.rdap.parse_rdap_json("open-domain.com", rdap_body, 20813)
         assert !rdap_r.available && rdap_r.dnssec_signed && rdap_r.nameservers.len() == 1
+        assert rdap_r.phase.key == "active"
+
+        // Mismatched ldhName in HTTP 200 must NOT be trusted as taken
+        let bad_rdap = r#"{"ldhName":"parent-other.com"}"#
+        let bad_r = opendomain.rdap.parse_rdap_json("open-domain.com", bad_rdap, 20813)
+        assert bad_r.status_label == "unknown"
 
         let exa_off = opendomain.exa.intel("open-domain.com", .None)
         assert !exa_off.enabled && exa_off.hits.len() == 0
@@ -221,7 +338,7 @@ test "watch snapshot store detects DNS and expiry drift in MemFs" {
     }
 }
 
-test "MCP catalog registers all 16 tools cleanly" {
+test "MCP catalog registers all 22 tools cleanly" {
     let cat = opendomain.mcp.build_catalog()?
-    assert cat.tools().len() == 16
+    assert cat.tools().len() == 22
 }

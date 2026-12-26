@@ -1,0 +1,179 @@
+namespace opendomain.reserved
+
+// ICANN Specification 5 Registry Agreement reserved-name detector.
+// Closes the classic DNS/RDAP/WHOIS blind spot: registry-reserved names return
+// NXDOMAIN / 404 just like open names, yet cannot be registered by anyone.
+// Pure rule-based check: zero API keys, zero rate limits, conservative by design.
+
+priv fn is_icann_label(s: str) -> bool {
+    match s {
+        "example" | "www" | "rdds" | "whois" | "nic"
+        | "afrinic" | "alac" | "apnic" | "arin" | "aso" | "ccnso"
+        | "gac" | "gnso" | "iab" | "iana" | "iana-servers" | "icann"
+        | "iesg" | "ietf" | "internic" | "irtf" | "istf" | "lacnic"
+        | "latnic" | "rfc-editor" | "ripe" | "root-servers" | "rssac" | "ssac" => true
+        _ => false
+    }
+}
+
+priv fn is_legacy_gtld(tld: str) -> bool {
+    match tld {
+        "com" | "net" | "org" | "info" | "biz" | "name" | "pro" => true
+        _ => false
+    }
+}
+
+priv fn is_gtld(tld: str) -> bool {
+    tld.len() > 2 && !tld.contains(".")
+}
+
+priv fn is_country_or_territory(s: str) -> bool {
+    match s {
+        "afghanistan" | "albania" | "algeria" | "andorra" | "angola" | "argentina" | "armenia"
+        | "australia" | "austria" | "azerbaijan" | "bahamas" | "bahrain" | "bangladesh"
+        | "barbados" | "belarus" | "belgium" | "belize" | "benin" | "bhutan" | "bolivia"
+        | "bosnia" | "botswana" | "brazil" | "brunei" | "bulgaria" | "burkina" | "burundi"
+        | "cambodia" | "cameroon" | "canada" | "chad" | "chile" | "china" | "colombia"
+        | "comoros" | "congo" | "croatia" | "cuba" | "cyprus" | "czechia" | "denmark"
+        | "djibouti" | "dominica" | "ecuador" | "egypt" | "eritrea" | "estonia" | "eswatini"
+        | "ethiopia" | "fiji" | "finland" | "france" | "gabon" | "gambia" | "georgia"
+        | "germany" | "ghana" | "greece" | "grenada" | "guatemala" | "guinea" | "guyana"
+        | "haiti" | "honduras" | "hungary" | "iceland" | "india" | "indonesia" | "iran"
+        | "iraq" | "ireland" | "israel" | "italy" | "jamaica" | "japan" | "jordan"
+        | "kazakhstan" | "kenya" | "kiribati" | "kosovo" | "kuwait" | "kyrgyzstan" | "laos"
+        | "latvia" | "lebanon" | "lesotho" | "liberia" | "libya" | "liechtenstein"
+        | "lithuania" | "luxembourg" | "madagascar" | "malawi" | "malaysia" | "maldives"
+        | "mali" | "malta" | "mauritania" | "mauritius" | "mexico" | "micronesia" | "moldova"
+        | "monaco" | "mongolia" | "montenegro" | "morocco" | "mozambique" | "myanmar"
+        | "namibia" | "nauru" | "nepal" | "netherlands" | "nicaragua" | "niger" | "nigeria"
+        | "norway" | "oman" | "pakistan" | "palau" | "palestine" | "panama" | "paraguay"
+        | "peru" | "philippines" | "poland" | "portugal" | "qatar" | "romania" | "russia"
+        | "rwanda" | "samoa" | "senegal" | "serbia" | "seychelles" | "singapore" | "slovakia"
+        | "slovenia" | "somalia" | "spain" | "sudan" | "suriname" | "sweden" | "switzerland"
+        | "syria" | "taiwan" | "tajikistan" | "tanzania" | "thailand" | "togo" | "tonga"
+        | "tunisia" | "turkey" | "turkmenistan" | "tuvalu" | "uganda" | "ukraine" | "uruguay"
+        | "uzbekistan" | "vanuatu" | "vatican" | "venezuela" | "vietnam" | "yemen" | "zambia"
+        | "zimbabwe"
+        // ISO 3166-1 alpha-3 country codes
+        | "afg" | "alb" | "dza" | "and" | "ago" | "arg" | "arm" | "aus" | "aut" | "aze"
+        | "bhs" | "bhr" | "bgd" | "brb" | "blr" | "bel" | "blz" | "ben" | "btn" | "bol"
+        | "bih" | "bwa" | "bra" | "brn" | "bgr" | "bfa" | "bdi" | "khm" | "cmr" | "can"
+        | "tcd" | "chl" | "chn" | "col" | "com" | "cog" | "hrv" | "cub" | "cyp" | "cze"
+        | "dnk" | "dji" | "dma" | "ecu" | "egy" | "eri" | "est" | "swz" | "eth" | "fji"
+        | "fin" | "fra" | "gab" | "gmb" | "geo" | "deu" | "gha" | "grc" | "grd" | "gtm"
+        | "gin" | "guy" | "hti" | "hnd" | "hun" | "isl" | "ind" | "idn" | "irn" | "irq"
+        | "irl" | "isr" | "ita" | "jam" | "jpn" | "jor" | "kaz" | "ken" | "kir" | "kwt"
+        | "kgz" | "lao" | "lva" | "lbn" | "lso" | "lbr" | "lby" | "lie" | "ltu" | "lux"
+        | "mdg" | "mwi" | "mys" | "mdv" | "mli" | "mlt" | "mrt" | "mus" | "mex" | "fsm"
+        | "mda" | "mco" | "mng" | "mne" | "mar" | "moz" | "mmr" | "nam" | "nru" | "npl"
+        | "nld" | "nic" | "ner" | "nga" | "nor" | "omn" | "plw" | "pse" | "pan" | "pry"
+        | "per" | "phl" | "pol" | "prt" | "qat" | "rou" | "rus" | "rwa" | "wsm" | "sen"
+        | "srb" | "syc" | "sgp" | "svk" | "svn" | "som" | "esp" | "sdn" | "sur" | "swe"
+        | "che" | "syr" | "twn" | "tjk" | "tza" | "tha" | "tgo" | "ton" | "tun" | "tur"
+        | "tkm" | "tuv" | "uga" | "ukr" | "ury" | "uzb" | "vut" | "vat" | "ven" | "vnm"
+        | "yem" | "zmb" | "zwe" => true
+        _ => false
+    }
+}
+
+pub fn check_sld_tld(sld_in: str, tld_in: str) -> opendomain.types.ReservedInfo {
+    let s = opendomain.core.to_lower_ascii(sld_in.trim())
+    let t = opendomain.core.to_lower_ascii(tld_in.trim())
+    if s.len() == 0 || t.len() == 0 {
+        return opendomain.types.ReservedInfo {
+            domain: "",
+            sld: s,
+            tld: t,
+            reserved: false,
+            rule: "",
+            reason: "",
+        }
+    }
+    let full = "$s.$t"
+    // Spec 5 §4 and §5: ICANN / IANA / RIR operational names
+    if is_icann_label(s) {
+        return opendomain.types.ReservedInfo {
+            domain: full,
+            sld: s,
+            tld: t,
+            reserved: true,
+            rule: "ICANN Spec 5 §4-5",
+            reason: "ICANN or IANA operational name",
+        }
+    }
+    // Spec 5 §3: tagged labels (hyphens at positions 3 and 4), excluding valid IDN xn--
+    if s.len() >= 4 && s.byte(2) == '-' && s.byte(3) == '-' && !s.starts_with("xn--") {
+        return opendomain.types.ReservedInfo {
+            domain: full,
+            sld: s,
+            tld: t,
+            reserved: true,
+            rule: "ICANN Spec 5 §3",
+            reason: "tagged label, reserved by registry rules",
+        }
+    }
+    // Spec 5 §2 & §6: gTLD length and country/territory reservations
+    if is_gtld(t) {
+        if s.len() == 1 {
+            return opendomain.types.ReservedInfo {
+                domain: full,
+                sld: s,
+                tld: t,
+                reserved: true,
+                rule: "ICANN Spec 5 §2",
+                reason: "single-character names are reserved",
+            }
+        }
+        if !is_legacy_gtld(t) {
+            if s.len() == 2 {
+                return opendomain.types.ReservedInfo {
+                    domain: full,
+                    sld: s,
+                    tld: t,
+                    reserved: true,
+                    rule: "ICANN Spec 5 §2",
+                    reason: "two-character names are reserved",
+                }
+            }
+            if is_country_or_territory(s) {
+                return opendomain.types.ReservedInfo {
+                    domain: full,
+                    sld: s,
+                    tld: t,
+                    reserved: true,
+                    rule: "ICANN Spec 5 §6",
+                    reason: "country or territory name, reserved",
+                }
+            }
+        }
+    }
+    opendomain.types.ReservedInfo {
+        domain: full,
+        sld: s,
+        tld: t,
+        reserved: false,
+        rule: "",
+        reason: "",
+    }
+}
+
+pub fn check_domain(domain_in: str) -> opendomain.types.ReservedInfo {
+    let psl = opendomain.core.split_psl(domain_in)
+    if psl.sld.len() > 0 && psl.tld.len() > 0 {
+        return check_sld_tld(psl.sld, psl.tld)
+    }
+    let norm = opendomain.core.normalize_domain(domain_in)
+    let dot = norm.find(".") catch {
+        NotFound => return opendomain.types.ReservedInfo {
+            domain: norm,
+            sld: "",
+            tld: "",
+            reserved: false,
+            rule: "",
+            reason: "",
+        }
+    }
+    let sld = norm[0..dot].clone()
+    let tld = norm[(dot + 1)..norm.len()].clone()
+    check_sld_tld(sld, tld)
+}

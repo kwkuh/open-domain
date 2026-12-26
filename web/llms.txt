@@ -1,6 +1,6 @@
 # Open-Domain
 
-> Single-binary, zero-API-key domain, RDAP, WHOIS, DNS, Mail, Web, Recon, Dev-DNS, and native MCP toolkit written in Blood.
+> Single-binary, zero-API-key calibrated ~2,400-TLD DotDB, Afternic/Sedo aftermarket, hosting/CDN/ASN, site status, RDAP/WHOIS + EPP drop phase, ICANN Spec 5 reserved, DoH DNS, Mail, Web, Recon, local HTTP console, Dev-DNS, and 22-tool native MCP toolkit written in Blood.
 
 - Website: https://open-domain.com
 - Repository: https://github.com/kwkuh/open-domain
@@ -10,12 +10,13 @@
 ## Architecture
 
 1. **Layer 1 (100% Open-Source Core, Zero API Key):**
-   - Registration & Availability: `rdap`, `whois`, `check` (bulk), `dotdb` (cross-TLD matrix), `tld`
-   - DNS & Networking: `dns` (DoH), `prop` (global propagation), `diff` (resolver diff), `ip`/`ptr`/`asn`, `zone` (BIND validator)
-   - Email & Deliverability: `mail` (full audit), `spf` (RFC 7208 10-lookup counter & generator), `dmarc` (parser & generator), `dkim` (multi-selector probe), `rbl` (DNSBL blacklists)
-   - Web, Security & Recon: `web` (redirects, TTFB, security headers, parked/live, tech stack, robots/sitemap/llms/security.txt), `audit` (360 A+..F scorecard), `subs` (crt.sh CT logs), `archive` (Wayback CDX + spam signals), `twist` (dnstwist permutations)
-   - Offline Utilities & DevOps: `psl` (eTLD+1), `punycode`/`idn` (RFC 3492), `cidr`, `hack` (80+ TLD domain hacks), `brand`, `extract`, `watch` (local JSON snapshot diffing), `dev-dns` (stateless wildcard-IP UDP DNS server)
-   - Agent Integration: `mcp` (native Blood `pkg/mcp` stdio server exposing 15 core tools + 1 optional Exa tool)
+   - Calibrated DotDB & Registration: `dotdb` (~2,400 IANA + Mozilla PSL extensions + wildcard/SERVFAIL canaries + ICANN Spec 5 + targeted RDAP + domain hacks), `rdap`/`whois` (cached IANA bootstrap + anti-trap WHOIS), `phase` (8-phase lifecycle & gTLD drop windows), `reserved` (ICANN Spec 5), `check` (bulk), `tld`
+   - Aftermarket, Site & Hosting: `aftermarket` (live Afternic & Sedo USD pricing + 15 passive marketplace footprints), `site` (`active`/`parked`/`for-sale`/`inactive` + why), `hosting` (CNAME + headers + Team Cymru DoH ASN + direct RIR RDAP + DNS/Email providers)
+   - DNS & Networking: `dns` (DoH), `prop` (concurrent 6-resolver propagation with `/24` & `/48` pool matching), `diff` (resolver diff), `ip`/`ptr`/`asn`, `zone` (BIND validator)
+   - Email & Deliverability: `mail` (full audit), `spf` (RFC 7208 10-lookup counter & generator), `dmarc` (parser & generator), `dkim` (10-selector probe), `rbl` (DNSBL blacklists)
+   - Web, Security & Recon: `web` (redirects, TTFB, security headers, parked/live, tech stack, robots/sitemap/llms/security.txt), `audit` (360 A+..F scorecard), `subs` (crt.sh CT logs), `archive` (Wayback CDX + spam signals), `twist [--check]` (dnstwist permutations + live availability)
+   - Local Console, Utilities & DevOps: `serve` (native Blood HTTP server serving `web/` + `/v1/*` JSON API), `psl` (eTLD+1), `punycode`/`idn` (RFC 3492), `cidr`, `hack`, `brand`, `extract`, `watch` (local JSON snapshot diffing), `dev-dns` (stateless wildcard-IP UDP DNS server)
+   - Agent Integration: `mcp` (native Blood `pkg/mcp` stdio server exposing 21 core tools + 1 optional Exa tool)
 
 2. **Layer 2 (Optional Web Intelligence powered by Exa):**
    - Active only when `EXA_API_KEY` is set; Exa is the default web search provider.
@@ -28,5 +29,6 @@ git clone https://github.com/kwkuh/open-domain.git
 cd open-domain
 blood test
 blood build -o ./opendomain
-./opendomain audit blood-lang.org
+./opendomain dotdb santai --all
+./opendomain serve --port 4825
 ```

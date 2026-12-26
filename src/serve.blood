@@ -1,0 +1,248 @@
+namespace opendomain.serve
+
+// Native Blood HTTP server + JSON API (`opendomain serve --port 4825 --web ./web`).
+// Serves the Arterial Blood static web console AND exposes the full calibrated
+// Blood engine over `/v1/*` with zero CORS barriers.
+
+@derive(std.Json)
+pub struct HealthResponse {
+    pub ok: bool
+    pub version: str
+    pub engine: str
+    pub endpoints: Vec<str>
+}
+
+@derive(std.Json)
+pub struct ApiError {
+    pub error: str
+}
+
+priv fn hex_val(b: u8) -> i32 {
+    if b >= '0' && b <= '9' { return (b - '0').to_i32() }
+    if b >= 'a' && b <= 'f' { return (b - 'a').to_i32() + 10 }
+    if b >= 'A' && b <= 'F' { return (b - 'A').to_i32() + 10 }
+    -1
+}
+
+priv fn url_decode(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == '+' {
+            out.push_byte(' ')
+            i += 1
+        } else if b == '%' && i + 2 < raw.len() {
+            let hi = hex_val(raw.byte(i + 1))
+            let lo = hex_val(raw.byte(i + 2))
+            if hi >= 0 && lo >= 0 {
+                out.push_byte(((hi * 16) + lo).to_u8())
+                i += 3
+            } else {
+                out.push_byte(b)
+                i += 1
+            }
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => raw.clone() }
+}
+
+priv fn query_param(req: http.Request, key: str, default: str) -> str {
+    let q_bytes = req.query()
+    if q_bytes.len() == 0 { return default.clone() }
+    let q_buf = std.bytes.Bytes.with_capacity(q_bytes.len())
+    q_buf.push_bytes(q_bytes)
+    let q_str = q_buf.to_str() catch { std.Malformed { .. } => return default.clone() }
+    for pair in q_str.split("&") {
+        if pair.len() == 0 { continue }
+        let eq = pair.find("=") catch { NotFound => continue }
+        let k = url_decode(pair[0..eq].clone())
+        if k == key {
+            return url_decode(pair[(eq + 1)..pair.len()].clone())
+        }
+    }
+    default.clone()
+}
+
+priv fn json_ok<T: std.Json>(val: T) -> http.Response {
+    http.Response.json(200u16, val)
+        .with_header("Access-Control-Allow-Origin", "*")
+        .with_header("Cache-Control", "no-store")
+}
+
+priv fn json_err(status: u16, msg: str) -> http.Response {
+    http.Response.json(status, ApiError { error: msg.clone() })
+        .with_header("Access-Control-Allow-Origin", "*")
+}
+
+pub layer OpenDomainHttp(web_dir: str, cdir: str, now_days: i64): http.App needs { http.Client, std.sys.Net, std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(http.Method.Get, "/v1/health", 1u32)?
+        b.add(http.Method.Get, "/v1/dotdb", 2u32)?
+        b.add(http.Method.Get, "/v1/rdap", 3u32)?
+        b.add(http.Method.Get, "/v1/whois", 18u32)?
+        b.add(http.Method.Get, "/v1/aftermarket", 4u32)?
+        b.add(http.Method.Get, "/v1/site", 5u32)?
+        b.add(http.Method.Get, "/v1/hosting", 6u32)?
+        b.add(http.Method.Get, "/v1/dns", 7u32)?
+        b.add(http.Method.Get, "/v1/prop", 8u32)?
+        b.add(http.Method.Get, "/v1/mail", 9u32)?
+        b.add(http.Method.Get, "/v1/web", 10u32)?
+        b.add(http.Method.Get, "/v1/audit", 11u32)?
+        b.add(http.Method.Get, "/v1/reserved", 12u32)?
+        b.add(http.Method.Get, "/v1/twist", 13u32)?
+        b.add(http.Method.Get, "/v1/subs", 14u32)?
+        b.add(http.Method.Get, "/v1/archive", 15u32)?
+        b.add(http.Method.Get, "/v1/psl", 16u32)?
+        b.add(http.Method.Get, "/v1/cidr", 17u32)?
+        b.add(http.Method.Get, "/", 100u32)?
+        b.add(http.Method.Get, "/index.html", 106u32)?
+        b.add(http.Method.Get, "/styles.css", 101u32)?
+        b.add(http.Method.Get, "/app.js", 102u32)?
+        b.add(http.Method.Get, "/favicon.svg", 103u32)?
+        b.add(http.Method.Get, "/llms.txt", 104u32)?
+        b.add(http.Method.Get, "/robots.txt", 105u32)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let rid = req.route_id()
+        match rid {
+            1u32 => json_ok(HealthResponse {
+                ok: true,
+                version: "0.2.0",
+                engine: "blood-native",
+                endpoints: [
+                    "/v1/dotdb", "/v1/rdap", "/v1/aftermarket", "/v1/site", "/v1/hosting",
+                    "/v1/dns", "/v1/prop", "/v1/mail", "/v1/web", "/v1/audit",
+                    "/v1/reserved", "/v1/twist", "/v1/subs", "/v1/archive", "/v1/psl", "/v1/cidr",
+                ],
+            })
+            2u32 => {
+                let q = query_param(req, "q", "")
+                if q.len() == 0 { return json_err(400u16, "missing query param ?q=<keyword>") }
+                let mode = query_param(req, "mode", "fast")
+                let deep = query_param(req, "deep", "1") != "0"
+                let tlds_raw = query_param(req, "tlds", "")
+                let custom: Vec<str> = if tlds_raw.len() > 0 { tlds_raw.split(",") } else { [] }
+                json_ok(opendomain.dotdb.scan_in(q, mode, custom, deep, now_days, cdir))
+            }
+            3u32 | 18u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.rdap.lookup_in(d, now_days, cdir))
+            }
+            4u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.aftermarket.detect(d))
+            }
+            5u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.site.classify(d))
+            }
+            6u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.hosting.lookup(d))
+            }
+            7u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                let rt = query_param(req, "type", "A")
+                let res = query_param(req, "resolver", "cloudflare")
+                json_ok(opendomain.dns.query(d, rt, res))
+            }
+            8u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                let rt = query_param(req, "type", "A")
+                json_ok(opendomain.dns.propagation(d, rt))
+            }
+            9u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.mail.audit_mail(d, []))
+            }
+            10u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.web.inspect_web(d, true))
+            }
+            11u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.web.full_audit_in(d, now_days, cdir))
+            }
+            12u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.reserved.check_domain(d))
+            }
+            13u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                let lim = std.num.parse_u64(query_param(req, "limit", "40")) catch { _ => 40 }
+                let perms = opendomain.core.generate_permutations(d, lim)
+                if query_param(req, "check", "0") == "1" {
+                    let doms: Vec<str> = []
+                    for p in perms { doms.push(p.domain.clone()) }
+                    json_ok(opendomain.rdap.check_bulk_in(doms, now_days, cdir))
+                } else {
+                    json_ok(perms)
+                }
+            }
+            14u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.web.find_subdomains(d, 100))
+            }
+            15u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.web.check_wayback(d))
+            }
+            16u32 => {
+                let d = query_param(req, "d", query_param(req, "q", ""))
+                if d.len() == 0 { return json_err(400u16, "missing query param ?d=<domain>") }
+                json_ok(opendomain.core.split_psl(d))
+            }
+            17u32 => {
+                let c = query_param(req, "c", query_param(req, "q", ""))
+                if c.len() == 0 { return json_err(400u16, "missing query param ?c=<ip/prefix>") }
+                let info = opendomain.core.parse_cidr(c) catch {
+                    std.Malformed { .. } => return json_err(400u16, "invalid IPv4 CIDR: $c")
+                }
+                json_ok(info)
+            }
+            100u32 | 106u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/index.html", req)
+            101u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/styles.css", req)
+            102u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/app.js", req)
+            103u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/favicon.svg", req)
+            104u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/llms.txt", req)
+            105u32 => http.serve_file(std.path.OsPath.from_str(web_dir), "/robots.txt", req)
+            _ => json_err(404u16, "not found")
+        }
+    }
+}
+
+pub fn run_server(port: u16, web_dir: str, now_days: i64) -> u8 needs { http.Client, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let cdir = opendomain.rdap.cache_dir()
+    let _ = std.sys.Stdio.write_out("OPEN-DOMAIN v0.2.0 server listening on http://127.0.0.1:$port (web: $web_dir, cache: $cdir)\n") catch { std.sys.IoError { .. } => () }
+    provide { OpenDomainHttp(web_dir, cdir, now_days) } {
+        http.serve(port) catch {
+            std.sys.IoError { .. } => {
+                let _ = std.sys.Stdio.write_out("Failed to bind TCP port $port (address in use or permission denied)\n") catch { std.sys.IoError { .. } => () }
+                return 1
+            }
+            _ => {
+                let _ = std.sys.Stdio.write_out("Failed to start HTTP server: route conflict\n") catch { std.sys.IoError { .. } => () }
+                return 1
+            }
+        }
+    }
+    0
+}

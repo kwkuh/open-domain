@@ -1,13 +1,10 @@
-<!-- Thanks for contributing to Open-Domain. -->
+## Summary
 
-**What this changes**
-A sentence or two.
+Briefly describe what this PR changes and why.
 
-**Why**
-The problem it solves, or the issue it closes (e.g. `Closes #12`).
+## Checklist
 
-**Checklist**
-- [ ] `npm test` passes (no dependencies, no `npm install` needed).
-- [ ] New behaviour has tests. Parser/resolver changes especially — see `test/`.
-- [ ] No new runtime dependencies (the zero-dependency property is enforced in CI).
-- [ ] Docs updated if behaviour or configuration changed (README env table, etc.).
+- [ ] Code builds cleanly with `blood check` and zero `unsafe` blocks.
+- [ ] All offline tests pass with `blood test` (`http.Client.Stub` / `std.sys.MemFs`).
+- [ ] Core tools remain 100% open-source with zero required API keys.
+- [ ] Commit(s) include `Signed-off-by` (`git commit -s`).

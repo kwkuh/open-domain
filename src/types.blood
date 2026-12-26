@@ -53,6 +53,26 @@ pub struct TldInfo {
 }
 
 @derive(std.Json)
+pub struct ReservedInfo {
+    pub domain: str
+    pub sld: str
+    pub tld: str
+    pub reserved: bool
+    pub rule: str
+    pub reason: str
+}
+
+@derive(std.Json)
+pub struct DomainPhase {
+    pub key: str
+    pub label: str
+    pub tone: str
+    pub detail: str
+    pub drop_from: str
+    pub drop_by: str
+}
+
+@derive(std.Json)
 pub struct DomainPermutation {
     pub domain: str
     pub fuzzer: str
@@ -106,8 +126,10 @@ pub struct DnsQueryResult {
 pub struct PropagationEntry {
     pub resolver: str
     pub location: str
+    pub state: str
     pub status: str
     pub latency_ms: u64
+    pub ttl: u64
     pub values: Vec<str>
     pub error: str
 }
@@ -117,6 +139,13 @@ pub struct PropagationResult {
     pub domain: str
     pub rtype: str
     pub consistent: bool
+    pub expected: Vec<str>
+    pub expected_from: str
+    pub match_count: u64
+    pub different_count: u64
+    pub empty_count: u64
+    pub error_count: u64
+    pub percent: u64
     pub resolvers_checked: u64
     pub results: Vec<PropagationEntry>
 }
@@ -143,7 +172,10 @@ pub struct RdapResult {
     pub domain: str
     pub source: str
     pub available: bool
+    pub reserved: bool
+    pub reserved_reason: str
     pub status_label: str
+    pub phase: DomainPhase
     pub registrar: str
     pub created_at: str
     pub updated_at: str
@@ -161,9 +193,12 @@ pub struct RdapResult {
 pub struct BulkCheckItem {
     pub domain: str
     pub available: bool
+    pub reserved: bool
     pub status: str
     pub source: str
+    pub registrar: str
     pub expires_at: str
+    pub note: str
     pub error: str
 }
 
@@ -172,19 +207,116 @@ pub struct BulkCheckResult {
     pub total: u64
     pub available_count: u64
     pub registered_count: u64
+    pub reserved_count: u64
     pub unknown_count: u64
     pub items: Vec<BulkCheckItem>
 }
 
 @derive(std.Json)
+pub struct DotDbItem {
+    pub domain: str
+    pub tld: str
+    pub status: str
+    pub source: str
+    pub note: str
+    pub hack: bool
+}
+
+@derive(std.Json)
 pub struct DotDbResult {
     pub keyword: str
+    pub mode: str
     pub checked_tlds: u64
     pub taken_count: u64
     pub available_count: u64
+    pub reserved_count: u64
+    pub unknown_count: u64
+    pub rdap_confirmed_count: u64
+    pub elapsed_ms: u64
     pub taken: Vec<str>
     pub available: Vec<str>
-    pub items: Vec<BulkCheckItem>
+    pub reserved: Vec<DotDbItem>
+    pub unknown: Vec<DotDbItem>
+    pub hacks: Vec<DotDbItem>
+    pub items: Vec<DotDbItem>
+}
+
+@derive(std.Json)
+pub struct AftermarketListing {
+    pub market: str
+    pub name: str
+    pub url: str
+    pub price_usd: i64
+    pub kind: str
+    pub min_offer_usd: i64
+    pub evidence: str
+}
+
+@derive(std.Json)
+pub struct AftermarketResult {
+    pub domain: str
+    pub for_sale: bool
+    pub cheapest_usd: i64
+    pub lander_price_usd: i64
+    pub listings: Vec<AftermarketListing>
+    pub also_check: Vec<str>
+}
+
+@derive(std.Json)
+pub struct SiteStatusResult {
+    pub domain: str
+    pub state: str
+    pub why: str
+    pub http_status: u16
+    pub title: str
+    pub final_host: str
+    pub nameservers: Vec<str>
+}
+
+@derive(std.Json)
+pub struct HostingIpInfo {
+    pub ip: str
+    pub version: str
+    pub asn: u64
+    pub as_name: str
+    pub prefix: str
+    pub country: str
+    pub network_name: str
+    pub network_owner: str
+    pub reverse_dns: str
+}
+
+@derive(std.Json)
+pub struct HostingSignal {
+    pub source: str
+    pub detail: str
+}
+
+@derive(std.Json)
+pub struct HostingResult {
+    pub host: str
+    pub web_host: str
+    pub provider_name: str
+    pub provider_category: str
+    pub provider_source: str
+    pub cdn_name: str
+    pub origin_masked: bool
+    pub cname: Vec<str>
+    pub ips: Vec<HostingIpInfo>
+    pub http_status: u16
+    pub http_server: str
+    pub http_powered_by: str
+    pub http_redirect: str
+    pub http_error: str
+    pub dns_provider: str
+    pub nameservers: Vec<str>
+    pub email_provider: str
+    pub mx_records: Vec<str>
+    pub listing_state: str
+    pub listing_evidence: Vec<str>
+    pub signals: Vec<HostingSignal>
+    pub notes: Vec<str>
+    pub elapsed_ms: u64
 }
 
 @derive(std.Json)

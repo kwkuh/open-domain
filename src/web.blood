@@ -109,7 +109,7 @@ pub fn inspect_web(domain_in: str, check_files: bool) -> opendomain.types.WebIns
     let opts = http.RequestOptions {
         headers: [("User-Agent", "opendomain/0.1.0 (+https://open-domain.com)"), ("Accept", "text/html,application/xhtml+xml,*/*")],
         timeout: .Some(http.ClientTimeout { connect_ms: 6_000, headers_ms: 8_000, total_ms: 12_000, idle_ms: 8_000 }),
-        max_response_bytes: .Some(262_144u64),
+        max_response_bytes: .Some(2_097_152u64),
     }
     for step in 0..6 {
         let t0 = std.perf.now_ns()
@@ -405,51 +405,59 @@ pub fn lookup_ip_asn(target_in: str) -> opendomain.types.IpAsnResult needs { htt
             error: "Could not resolve IPv4 address for target",
         }
     }
-    let ptr_res = opendomain.dns.reverse_ptr(ip)
-    let ptr = if ptr_res.answers.len() > 0 { ptr_res.answers[0].data.clone() } else { "" }
-    // Query RDAP IP bootstrap via rdap.org/ip/<ip>
-    let url = "https://rdap.org/ip/$ip"
-    let opts = http.RequestOptions {
-        headers: [("Accept", "application/rdap+json, application/json"), ("User-Agent", "opendomain/0.1.0")],
-        timeout: .Some(http.ClientTimeout { connect_ms: 5_000, headers_ms: 8_000, total_ms: 10_000, idle_ms: 8_000 }),
-    }
-    let req = http.ClientRequest.get(url).with_options(opts) catch { _ => http.ClientRequest.get(url) }
-    try {
-        let resp = http.execute_with_redirects(req, http.RedirectConfig { max_redirects: 4u32 })?
-        let txt = resp.text()?
-        let raw = std.bytes.of_str(txt)
-        let cur = std.json.Cursor.new(raw)
-        let name = cur.str_or("name", "")?
-        let country = cur.str_or("country", "")?
-        let handle = cur.str_or("handle", "")?
-        let start_addr = cur.str_or("startAddress", "")?
-        let end_addr = cur.str_or("endAddress", "")?
-        let cidr = if start_addr.len() > 0 && end_addr.len() > 0 { "$start_addr - $end_addr" } else { handle.clone() }
-        opendomain.types.IpAsnResult {
+    // Use Team Cymru ASN via DoH + direct RIR RDAP (rdap.org blocks non-browser clients)
+    let h = opendomain.hosting.lookup(t)
+    if h.ips.len() > 0 {
+        let first = h.ips[0].clone()
+        return opendomain.types.IpAsnResult {
             target: t,
-            ip: ip,
-            ptr: ptr,
-            asn: handle,
-            org: name,
-            country: country,
-            cidr: cidr,
+            ip: first.ip,
+            ptr: first.reverse_dns,
+            asn: if first.asn > 0 { "AS${first.asn}" } else { first.network_name },
+            org: if first.as_name.len() > 0 { first.as_name } else { first.network_owner },
+            country: first.country,
+            cidr: first.prefix,
             error: "",
         }
-    } catch {
-        std.json.Bad { .. } => opendomain.types.IpAsnResult {
-            target: t, ip: ip, ptr: ptr, asn: "", org: "", country: "", cidr: "", error: "Failed to parse RDAP IP JSON",
+    }
+    let ptr_res = opendomain.dns.reverse_ptr(ip)
+    let ptr = if ptr_res.answers.len() > 0 { ptr_res.answers[0].data.clone() } else { "" }
+    let parts = ip.split(".")
+    let asn = ""
+    let org = ""
+    let country = ""
+    let cidr = ""
+    if parts.len() == 4 {
+        let rev = "${parts[3]}.${parts[2]}.${parts[1]}.${parts[0]}"
+        let txts = opendomain.dns.query_txt_clean("$rev.origin.asn.cymru.com", "google")
+        if txts.len() > 0 {
+            let (a_num, pfx, cc, _) = opendomain.hosting.parse_cymru_origin(txts[0])
+            if a_num > 0 {
+                asn = "AS$a_num"
+                let nt = opendomain.dns.query_txt_clean("AS$a_num.asn.cymru.com", "google")
+                if nt.len() > 0 { org = opendomain.hosting.parse_cymru_asname(nt[0]) }
+            }
+            cidr = pfx
+            country = cc
         }
-        err => opendomain.types.IpAsnResult {
-            target: t, ip: ip, ptr: ptr, asn: "", org: "", country: "", cidr: "", error: err.describe(),
-        }
+    }
+    opendomain.types.IpAsnResult {
+        target: t,
+        ip: ip,
+        ptr: ptr,
+        asn: asn,
+        org: org,
+        country: country,
+        cidr: cidr,
+        error: "",
     }
 }
 
 // ---------- Full 360 Domain Security & Health Audit (Hardenize + Web-Check style) ----------
 
-pub fn full_audit(domain_in: str, now_days: i64) -> opendomain.types.FullAuditResult needs { http.Client, std.sys.Net } {
+pub fn full_audit_in(domain_in: str, now_days: i64, cdir: str) -> opendomain.types.FullAuditResult needs { http.Client, std.sys.Net, std.sys.Fs } {
     let domain = opendomain.core.domain_to_ascii(domain_in)
-    let rdap_res = opendomain.rdap.lookup(domain, now_days)
+    let rdap_res = opendomain.rdap.lookup_in(domain, now_days, cdir)
     let a_q = opendomain.dns.query(domain, "A", "cloudflare")
     let aaaa_q = opendomain.dns.query(domain, "AAAA", "cloudflare")
     let ns_q = opendomain.dns.query(domain, "NS", "cloudflare")
@@ -511,4 +519,8 @@ pub fn full_audit(domain_in: str, now_days: i64) -> opendomain.types.FullAuditRe
         web: web_res,
         summary_notes: notes,
     }
+}
+
+pub fn full_audit(domain_in: str, now_days: i64) -> opendomain.types.FullAuditResult needs { http.Client, std.sys.Net, std.sys.Fs, std.sys.Env } {
+    full_audit_in(domain_in, now_days, opendomain.rdap.cache_dir())
 }

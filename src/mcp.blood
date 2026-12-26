@@ -1,15 +1,19 @@
 namespace opendomain.mcp
 
 // Native Blood MCP Server over stdio using Blood's first-party `pkg/mcp`.
-// Exposes 16 structured domain/DNS/WHOIS/RDAP/Mail/Web/Recon tools with ZERO
-// API key required, plus optional Exa Layer 2 intelligence when EXA_API_KEY is set.
+// Exposes 22 structured domain/DotDB/Aftermarket/Hosting/Site/RDAP/DNS/Mail/Web/Recon
+// tools with ZERO API key required, plus optional Exa Layer 2 intelligence when EXA_API_KEY is set.
 
 priv fn schema_domain_only() -> mcp.Schema fails { mcp.Error } {
-    mcp.Schema.parse(r#"{"type":"object","properties":{"domain":{"type":"string","description":"Domain name or URL (e.g. example.com)"}},"required":["domain"]}"#)?
+    mcp.Schema.parse(r#"{"type":"object","properties":{"domain":{"type":"string","description":"Domain name or URL (e.g. wafa.st)"}},"required":["domain"]}"#)?
 }
 
 priv fn schema_dns() -> mcp.Schema fails { mcp.Error } {
     mcp.Schema.parse(r#"{"type":"object","properties":{"domain":{"type":"string"},"type":{"type":"string","description":"Record type: A, AAAA, MX, NS, TXT, CNAME, SOA, CAA, PTR, DS, DNSKEY"},"resolver":{"type":"string","description":"cloudflare, google, quad9, adguard, alibaba"}},"required":["domain"]}"#)?
+}
+
+priv fn schema_dotdb() -> mcp.Schema fails { mcp.Error } {
+    mcp.Schema.parse(r#"{"type":"object","properties":{"keyword":{"type":"string","description":"One keyword label, like santai or wafa (not santai.com)"},"mode":{"type":"string","description":"'all' (~2,400 IANA + PSL extensions, default) or 'fast' (~148 priority extensions)"},"verify_rdap":{"type":"boolean","description":"Confirm open/unknown priority extensions against authoritative RDAP (default true)"}},"required":["keyword"]}"#)?
 }
 
 priv fn schema_text() -> mcp.Schema fails { mcp.Error } {
@@ -32,19 +36,25 @@ priv fn ro_annotations(title: str, open_world: bool) -> mcp.Tool.Annotations {
 
 pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
     let tools: Vec<mcp.Tool> = [
-        mcp.Tool.new("domain_rdap", "RDAP + WHOIS lookup (registrar, creation, expiry, nameservers, availability, DNSSEC)", schema_domain_only()?).with_annotations(ro_annotations("RDAP / WHOIS Lookup", true)),
-        mcp.Tool.new("domain_check_bulk", "Check availability and status for multiple domains in parallel", schema_domains_list()?).with_annotations(ro_annotations("Bulk Domain Check", true)),
-        mcp.Tool.new("domain_dotdb", "DotDB-style cross-TLD exact-match availability and taken count across major TLDs", schema_text()?).with_annotations(ro_annotations("Cross-TLD Matrix", true)),
+        mcp.Tool.new("domain_dotdb", "Calibrated DotDB cross-TLD check across ~2,400 IANA + PSL extensions (taken, available, ICANN Spec 5 reserved, unconfirmed, and domain hacks) with DoH + targeted RDAP verification", schema_dotdb()?).with_annotations(ro_annotations("Calibrated DotDB Check", true)),
+        mcp.Tool.new("domain_rdap", "Authoritative IANA RDAP + anti-trap WHOIS lookup (registrar, dates, normalized EPP statuses, lifecycle phase & gTLD drop window, nameservers, DNSSEC, ICANN Spec 5 reserved)", schema_domain_only()?).with_annotations(ro_annotations("RDAP / WHOIS Lookup", true)),
+        mcp.Tool.new("domain_phase", "Domain lifecycle phase (Available, Active, Expiring soon, Expired, Redemption, Pending delete, Hold, Reserved) plus ICANN gTLD release window", schema_domain_only()?).with_annotations(ro_annotations("Lifecycle Phase & Drop Window", true)),
+        mcp.Tool.new("domain_aftermarket", "Detect if a domain is for sale, where, and for how much: live USD pricing from Afternic (GoDaddy/Dan) & Sedo + passive footprints across 15 marketplaces", schema_domain_only()?).with_annotations(ro_annotations("Aftermarket / For-Sale Detector", true)),
+        mcp.Tool.new("domain_site_status", "Classify what is live on a domain: active, parked, for-sale, or inactive, with a plain-English reason, HTTP status, and page title", schema_domain_only()?).with_annotations(ro_annotations("Site Status Classifier", true)),
+        mcp.Tool.new("domain_hosting", "Identify hosting provider, CDN/proxy (and origin masking), Team Cymru ASN + direct RIR RDAP network owner, DNS provider, and email provider", schema_domain_only()?).with_annotations(ro_annotations("Hosting, CDN & Network Lookup", true)),
+        mcp.Tool.new("domain_reserved", "Offline ICANN Specification 5 reserved-name rule check (ICANN/IANA labels, tagged xx-- labels, 1/2-char gTLDs, 200+ country & ISO alpha-3 names)", schema_domain_only()?).with_annotations(ro_annotations("ICANN Spec 5 Reserved Check", false)),
+        mcp.Tool.new("domain_check_bulk", "Check availability, registration, and Spec 5 reservation for multiple domains", schema_domains_list()?).with_annotations(ro_annotations("Bulk Domain Check", true)),
         mcp.Tool.new("domain_dns", "DNS-over-HTTPS record lookup (A, AAAA, MX, NS, TXT, CNAME, SOA, CAA, DNSSEC AD)", schema_dns()?).with_annotations(ro_annotations("DNS Lookup", true)),
-        mcp.Tool.new("domain_propagation", "Check global DNS propagation across 5 public resolvers", schema_dns()?).with_annotations(ro_annotations("DNS Propagation", true)),
+        mcp.Tool.new("domain_propagation", "Check global DNS propagation across 6 public resolvers with /24 IPv4 and /48 IPv6 load-balancer pool matching", schema_dns()?).with_annotations(ro_annotations("DNS Propagation", true)),
         mcp.Tool.new("domain_mail_audit", "Audit MX, SPF (10-lookup RFC 7208), DMARC, DKIM selectors, MTA-STS, TLS-RPT, BIMI, and RBL blacklists", schema_domain_only()?).with_annotations(ro_annotations("Email & Deliverability Audit", true)),
         mcp.Tool.new("domain_web_inspect", "Inspect HTTP redirects, TTFB, security headers, parked/for-sale state, tech stack, and robots/llms/security.txt", schema_domain_only()?).with_annotations(ro_annotations("Web & Headers Inspector", true)),
         mcp.Tool.new("domain_audit", "Full 360-degree domain security & health scorecard (A+ to F) combining RDAP, DNS, DNSSEC, Mail, and Web", schema_domain_only()?).with_annotations(ro_annotations("Full Domain Audit", true)),
         mcp.Tool.new("domain_subdomains", "Passive subdomain discovery via Certificate Transparency (crt.sh)", schema_domain_only()?).with_annotations(ro_annotations("CT Subdomain Finder", true)),
         mcp.Tool.new("domain_archive", "Wayback Machine CDX archive history and spam-signal risk check", schema_domain_only()?).with_annotations(ro_annotations("Wayback Archive Check", true)),
-        mcp.Tool.new("domain_ip_asn", "IPv4 resolution, reverse PTR, ASN, organization, and CIDR range lookup", schema_domain_only()?).with_annotations(ro_annotations("IP & ASN Lookup", true)),
+        mcp.Tool.new("domain_ip_asn", "IPv4 resolution, reverse PTR, Team Cymru ASN, organization, and BGP prefix lookup", schema_domain_only()?).with_annotations(ro_annotations("IP & ASN Lookup", true)),
         mcp.Tool.new("domain_psl_punycode", "Offline Public Suffix List (eTLD+1) split and RFC 3492 IDN/Punycode conversion", schema_domain_only()?).with_annotations(ro_annotations("PSL & Punycode", false)),
         mcp.Tool.new("domain_permutations", "Generate typosquatting, homoglyph, and brand lookalike permutations (dnstwist-style)", schema_domain_only()?).with_annotations(ro_annotations("Typosquat Generator", false)),
+        mcp.Tool.new("domain_lookalike_check", "Generate brand typosquats/lookalikes and check live which ones are registered", schema_domain_only()?).with_annotations(ro_annotations("Live Lookalike Check", true)),
         mcp.Tool.new("domain_hacks", "Generate clever domain hacks for a keyword across 80+ TLDs", schema_text()?).with_annotations(ro_annotations("Domain Hack Generator", false)),
         mcp.Tool.new("domain_cidr", "Offline IPv4 CIDR / subnet calculator (network, broadcast, netmask, usable hosts, RFC scope)", schema_text()?).with_annotations(ro_annotations("CIDR Calculator", false)),
         mcp.Tool.new("domain_intel_exa", "Optional Layer 2: live web & brand intelligence powered by Exa (requires EXA_API_KEY)", schema_domain_only()?).with_annotations(ro_annotations("Exa Web Intelligence", true)),
@@ -79,6 +89,16 @@ priv fn arg_str(raw: str, key: str, fallback: str) -> str {
     }
 }
 
+priv fn arg_bool(raw: str, key: str, fallback: bool) -> bool {
+    let bytes = std.bytes.of_str(raw)
+    try {
+        let cur = std.json.Cursor.new(bytes)
+        cur.bool_or(key, fallback)?
+    } catch {
+        std.json.Bad { .. } => fallback
+    }
+}
+
 priv fn arg_str_list(raw: str, key: str) -> Vec<str> {
     let bytes = std.bytes.of_str(raw)
     try {
@@ -98,22 +118,50 @@ priv fn arg_str_list(raw: str, key: str) -> Vec<str> {
     }
 }
 
-pub fn dispatch_tool(name: str, args_raw: str, now_days: i64) -> mcp.Tool.Result needs { http.Client, std.sys.Net, std.sys.Env } {
+pub fn dispatch_tool(name: str, args_raw: str, now_days: i64) -> mcp.Tool.Result needs { http.Client, std.sys.Net, std.sys.Fs, std.sys.Env } {
     match name {
+        "domain_dotdb" => {
+            let kw = arg_str(args_raw, "keyword", arg_str(args_raw, "text", ""))
+            if kw.len() == 0 { return err_text("Missing required field: keyword") }
+            let mode = arg_str(args_raw, "mode", "all")
+            let verify_rdap = arg_bool(args_raw, "verify_rdap", true)
+            ok_json_text(std.json.encode(opendomain.dotdb.scan(kw, mode, [], verify_rdap, now_days)))
+        }
         "domain_rdap" => {
             let d = arg_str(args_raw, "domain", "")
             if d.len() == 0 { return err_text("Missing required field: domain") }
             ok_json_text(std.json.encode(opendomain.rdap.lookup(d, now_days)))
         }
+        "domain_phase" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            let r = opendomain.rdap.lookup(d, now_days)
+            ok_json_text(std.json.encode(r.phase))
+        }
+        "domain_aftermarket" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.aftermarket.detect(d)))
+        }
+        "domain_site_status" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.site.classify(d)))
+        }
+        "domain_hosting" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.hosting.lookup(d)))
+        }
+        "domain_reserved" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            ok_json_text(std.json.encode(opendomain.reserved.check_domain(d)))
+        }
         "domain_check_bulk" => {
             let ds = arg_str_list(args_raw, "domains")
             if ds.len() == 0 { return err_text("Missing required field: domains") }
             ok_json_text(std.json.encode(opendomain.rdap.check_bulk(ds, now_days)))
-        }
-        "domain_dotdb" => {
-            let kw = arg_str(args_raw, "text", "")
-            if kw.len() == 0 { return err_text("Missing required field: text") }
-            ok_json_text(std.json.encode(opendomain.rdap.dotdb_matrix(kw, [], now_days)))
         }
         "domain_dns" => {
             let d = arg_str(args_raw, "domain", "")
@@ -168,6 +216,14 @@ pub fn dispatch_tool(name: str, args_raw: str, now_days: i64) -> mcp.Tool.Result
             if d.len() == 0 { return err_text("Missing required field: domain") }
             ok_json_text(std.json.encode(opendomain.core.generate_permutations(d, 80)))
         }
+        "domain_lookalike_check" => {
+            let d = arg_str(args_raw, "domain", "")
+            if d.len() == 0 { return err_text("Missing required field: domain") }
+            let perms = opendomain.core.generate_permutations(d, 30)
+            let doms: Vec<str> = []
+            for p in perms { doms.push(p.domain.clone()) }
+            ok_json_text(std.json.encode(opendomain.rdap.check_bulk(doms, now_days)))
+        }
         "domain_hacks" => {
             let w = arg_str(args_raw, "text", "")
             if w.len() == 0 { return err_text("Missing required field: text") }
@@ -199,11 +255,11 @@ priv fn flush_outbound(mut session: mcp.Session) needs { std.sys.Stdio } {
     }
 }
 
-pub fn serve_stdio(now_days: i64) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, http.Client } {
+pub fn serve_stdio(now_days: i64) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Fs, http.Client } {
     let catalog = build_catalog() catch {
         _ => return 1
     }
-    let cfg = mcp.Session.Config.new("opendomain", "0.1.0")
+    let cfg = mcp.Session.Config.new("opendomain", "0.2.0")
     let session = mcp.Session.new(move cfg, move catalog) catch {
         _ => return 1
     }

@@ -4,13 +4,13 @@
 
 <br><br>
 
-**Every domain, DNS, RDAP, WHOIS, email security, web recon, and wildcard dev-DNS tool in one 2.7 MB native Blood binary.**
+**Calibrated ~2,500-extension DotDB, live Afternic/Sedo aftermarket pricing, hosting/CDN/ASN, site status, RDAP/WHOIS + EPP drop phases, DoH DNS, email security, web recon, local HTTP console, wildcard dev-DNS, and 22 native MCP tools in one 3.4 MB Blood binary.**
 
-[Website &amp; Live Playground](https://open-domain.com) · [Get Started](#get-started) · [All 32+ Tools](#all-32-tools) · [Native MCP](#native-mcp-server) · [SKILL.md](SKILL.md)
+[Website &amp; Live Playground](https://open-domain.com) · [Get Started](#get-started) · [All 38+ Tools](#all-38-tools) · [Native MCP](#native-mcp-server) · [SKILL.md](SKILL.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-dc1f3a.svg)](./LICENSE)
 [![Built in Blood](https://img.shields.io/badge/built%20in-Blood%200.0.23-090909.svg?labelColor=dc1f3a)](https://blood-lang.org)
-[![MCP Ready](https://img.shields.io/badge/MCP-16%20native%20tools-111010.svg?labelColor=3a3530)](#native-mcp-server)
+[![MCP Ready](https://img.shields.io/badge/MCP-22%20native%20tools-111010.svg?labelColor=3a3530)](#native-mcp-server)
 
 </div>
 
@@ -18,34 +18,75 @@
 
 ## Why Open-Domain?
 
-Developers, sysadmins, domainers, and AI agents today duct-tape **6+ paid SaaS subscriptions ($500+/mo)** and **half a dozen separate CLI binaries** (`whois`, `dig`, `doggo`, `dnstwist`, `checkdmarc`, `sslip.io`, `web-check`) just to inspect, audit, and monitor domains.
+Developers, sysadmins, domainers, and AI agents today duct-tape **6+ paid SaaS subscriptions ($500+/mo)** and **half a dozen separate CLI binaries** (`whois`, `dig`, `doggo`, `dnstwist`, `checkdmarc`, `sslip.io`, `web-check`, DotDB, aftermarket checkers) just to inspect, audit, and monitor domains.
 
 **Open-Domain** unifies all of them into a single, zero-unsafe native executable written in **[Blood](https://github.com/anomalyco/blood)**:
 
-- **100% Open-Source Core (Zero API Keys, Forever):** RDAP + WHOIS port 43, bulk availability checks, DotDB-style cross-TLD matrices, DoH DNS + global propagation, MX/SPF/DMARC/DKIM/MTA-STS/BIMI/RBL email auditing, HTTP security headers + redirects + parked/for-sale detection, Certificate Transparency subdomains (`crt.sh`), Wayback Machine CDX spam audits, typosquatting permutations, domain hacks, RFC 3492 Punycode/IDN, PSL (`eTLD+1`), CIDR subnet math, BIND zone validation, local snapshot drift watching, and a pure-Blood stateless wildcard-IP UDP DNS server (`dev-dns`).
-- **Native Blood MCP Server (`opendomain mcp`):** Built on Blood's first-party `pkg/mcp` with zero Node.js or Python runtime overhead. Ships with 15 core zero-API-key MCP tools plus 1 optional Exa web intelligence tool, plus a drop-in [`SKILL.md`](SKILL.md) for coding agents.
-- **Optional Layer 2 Web Intelligence (Default Search Provider: [Exa](https://exa.ai)):** Core tools never require an API key. When `EXA_API_KEY` is set, Open-Domain unlocks live company/news profiles (`intel`), dated historical web snapshots (`history`), and potential end-user buyer discovery (`buyers`) via Exa.
-- **Typed Effects & Deterministic Offline Tests:** Every network call flows through Blood's `http.Client` service and every local state read/write flows through `std.sys.Fs`, so `blood test` runs 100% offline using `http.Client.Stub` and `std.sys.MemFs` with zero flaky CI.
+- **Calibrated ~2,500-Extension DotDB Engine (Zero API Key):** Auto-fetches and caches the full IANA TLD list (including Unicode `xn--` TLDs) plus Mozilla Public Suffix List ICANN second-level suffixes (`co.uk`, `co.id`, `my.id`, `com.br`, `pp.ua`, etc.), scans concurrently via batched DoH (`http.Client.execute_all` + keep-alive `http.Client.Reactor`), and eliminates false positives with **6 calibrated rules**:
+  1. **ICANN Specification 5 Reserved Rules (`reserved`):** Flags ICANN/IANA operational labels, tagged `xx--` labels, 1/2-char gTLDs, and 200+ country/ISO alpha-3 names in new gTLDs instead of falsely reporting them as available.
+  2. **Dual-Provider SERVFAIL Confirmation + Broken-Zone Canaries:** Re-confirms SERVFAIL across Cloudflare & Google and probes per-TLD random canaries so broken suffix zones (`gov.as`, `mil.st`) are never counted as taken.
+  3. **NODATA -> A Record + Wildcard IP Fingerprint Canaries:** Fingerprints wildcard TLDs (`.ph`, `.ws`, `.vg`) against a random canary so only domains resolving to a different IP count as taken.
+  4. **Targeted RDAP Phase 2 Confirmation:** Confirms open/ambiguous priority & second-level extensions directly against authoritative IANA RDAP (with strict exact `ldhName` validation) to catch registered domains with no nameservers set, without blasting RDAP across all 2,500 TLDs.
+  5. **Automatic Domain Hacks:** Matches every IANA TLD suffix against your keyword (`santai` -> `sant.ai`, `wafast` -> `wafa.st`).
+  6. **Anti-Trap WHOIS Parser:** Strips echoed `Domain Name:` lines (like `whois.nic.ly`) and verifies registration evidence before applying not-found patterns.
+- **Aftermarket, Hosting & Site Status (Zero API Key):** Live USD pricing from **Afternic** (covers GoDaddy & Dan.com) and **Sedo**, passive NS/redirect/lander footprints across 15 marketplaces (never bypassing bot walls), `active`/`parked`/`for-sale`/`inactive` site classification, and Hosting/CDN/origin masking via CNAME, HTTP headers, Team Cymru ASN over DoH, and direct RIR RDAP (ARIN/RIPE/APNIC/LACNIC/AFRINIC).
+- **Local Blood HTTP Server (`opendomain serve`):** Built-in native HTTP server serving the Arterial Blood web console plus `/v1/*` JSON endpoints locally with zero CORS restrictions.
+- **Native 22-Tool MCP Server (`opendomain mcp`):** Built on Blood's first-party `pkg/mcp` with zero Node.js or Python startup tax, plus a drop-in [`SKILL.md`](SKILL.md).
+- **Optional Layer 2 Web Intelligence (Default Search Provider: [Exa](https://exa.ai)):** Core tools never require an API key. When `EXA_API_KEY` is set, Open-Domain unlocks live company/news profiles (`intel`), dated historical snapshots (`history`), end-user buyer discovery (`buyers`), and `domain_intel_exa` in MCP.
+- **Typed Effects & Deterministic Offline Tests:** Every network call flows through `http.Client` and local storage flows through `std.sys.Fs`, so `blood test` runs **17/17 offline** via `http.Client.Stub` and `std.sys.MemFs`.
 
 ---
 
-## Verified Performance (Apple Silicon, Native Binary)
+## Verified Real Calibration & Performance (Apple Silicon, Native Binary)
 
 Measured directly on the compiled `./opendomain` release binary (`blood 0.0.23`, zero external runtime):
 
-| Metric | Measured Result | Notes |
+| Metric / Command | Measured Result | Notes |
 |---|---:|---|
-| **Single native binary size** | **2.7 MB** | Includes CLI, RDAP/WHOIS, DoH DNS, Mail, Web, Recon, UDP `dev-dns`, MCP server, and Exa Layer 2 |
-| **`opendomain punycode münchen.de`** | **4.5 ms** | Fresh CLI process, pure RFC 3492 Blood implementation |
-| **`opendomain twist blood.org --limit 8`** | **4.9 ms** | Fresh CLI process, native permutation engine |
-| **`opendomain hack fastai`** | **5.0 ms** | Fresh CLI process, 80+ TLD suffix matcher |
-| **`opendomain psl api.v2.toko.co.id --json`** | **5.4 ms** | Fresh CLI process, multi-part ccTLD `eTLD+1` split |
-| **`opendomain cidr 192.168.10.42/24`** | **5.8 ms** | Fresh CLI process, subnet/mask/RFC scope math |
-| **Offline unit & effect-stub suite (`blood test`)** | **12/12 passed** | 0 failed, 0 skipped, 0 live network calls |
+| **Single native binary size** | **3.4 MB** | CLI + ~2,500-TLD DotDB + Aftermarket + Hosting + Site + RDAP/WHOIS + DNS + Mail + Web + HTTP Server + UDP `dev-dns` + 22-tool MCP |
+| **`./opendomain dotdb santai --all`** | **89 taken / 2,519 checked** | Full IANA + PSL scan, 2 RDAP-confirmed (no NS), plus `[taken] sant.ai` hack |
+| **`./opendomain dotdb wafa --all`** | **111 taken / 2,519 checked** | Full IANA + PSL scan, 3 RDAP-confirmed, catches `wafa.st`, `wafa.net.st`, `wafa.my.id`, etc. |
+| **`./opendomain aftermarket wafast.com`** | **`$599` Buy Now (`$300` min)** | Live Afternic `__NEXT_DATA__` extraction |
+| **`./opendomain reserved indonesia.shop`** | **`true` (ICANN Spec 5 §6)** | Instant offline country-name reservation check |
+| **Cold offline CLI latency (`psl`, `punycode`, `cidr`, `reserved`)** | **4.5 to 5.8 ms** | Fresh native process startup + execution |
+| **Offline unit & effect-stub suite (`blood test`)** | **17/17 passed** | 0 failed, 0 skipped, 0 live network calls |
 
 ---
 
 ## Sample Real Output
+
+```text
+$ ./opendomain dotdb santai --all
+DOTDB       keyword=santai  mode=all  checked=2519  elapsed=62697ms
+SUMMARY     taken=89  available=2414  reserved=0  unknown=16  rdap_confirmed=2
+TAKEN (89):
+  santai.com, santai.net, santai.org, santai.io, santai.ai, santai.id, santai.co, santai.app, ...
+  santai.xn--czr694b, santai.com.au, santai.com.br, santai.com.cn, santai.biz.id, santai.my.id,
+  santai.web.id, santai.co.jp, santai.com.sg, santai.co.uk, santai.pp.ua
+DOMAIN HACKS (1):
+  [taken] sant.ai  (NS delegation)
+```
+
+```text
+$ ./opendomain rdap wafa.st
+DOMAIN      wafa.st
+STATUS      registered (available: false, reserved: false, source: whois)
+PHASE       Active -- Registered and locked against transfer.
+REGISTRAR   Dynadot
+CREATED     2026-03-11 (age: 290d)
+UPDATED     2026-03-25
+EXPIRES     2027-03-11 (remaining: 75d)
+DNSSEC      unsigned
+NAMESERVERS ganz.ns.cloudflare.com, rosalie.ns.cloudflare.com
+EPP         client transfer prohibited
+```
+
+```text
+$ ./opendomain aftermarket wafast.com
+AFTERMARKET wafast.com  |  for_sale=true  cheapest=$599
+  [Afternic] $599 (buy now) min $300  --  afternic data
+    https://www.afternic.com/domain/wafast.com
+```
 
 ```text
 $ ./opendomain mail exa.ai
@@ -61,19 +102,6 @@ EXTRAS      MTA-STS=true  TLS-RPT=true  BIMI=false
 RBL         clean (0 listed)
 ```
 
-```text
-$ ./opendomain rdap open-domain.com
-DOMAIN      open-domain.com
-STATUS      registered (available: false, source: rdap)
-REGISTRAR   Cloudflare, Inc.
-CREATED     2026-07-31T02:40:45Z (age: 148d)
-UPDATED     2026-07-31T02:40:45Z
-EXPIRES     2027-07-31T02:40:45Z (remaining: 217d)
-DNSSEC      unsigned
-NAMESERVERS ganz.ns.cloudflare.com, rosalie.ns.cloudflare.com
-EPP         client transfer prohibited
-```
-
 ---
 
 ## Get Started
@@ -86,30 +114,36 @@ cd open-domain
 blood pkg fetch --frozen
 blood test
 blood build -o ./opendomain
-./opendomain audit blood-lang.org
+./opendomain dotdb santai --all
+./opendomain serve --port 4825
 ```
 
-Every command supports **`--json`** for clean scripting and agent pipelines.
+Every CLI command supports **`--json`** for clean scripting and agent pipelines.
 
 ---
 
-## All 32+ Tools
+## All 38+ Tools
 
-### 1. Lookup, Registration & Domainer Tools (Zero API Key)
+### 1. Calibrated DotDB, Aftermarket & Registration (Zero API Key)
 | Command | What It Does | Replaces |
 |---|---|---|
-| `opendomain rdap <domain>` / `whois` | Authoritative RDAP JSON with automatic port-43 WHOIS TCP fallback, registrar, age, expiry, EPP, NS, DNSSEC | `whois`, WhoisXML, DomainIQ |
-| `opendomain check <d1> [d2 ...]` | Bulk domain availability & status checker (RDAP-first + WHOIS/DNS fallback) | InstantDomainSearch, Domainr |
-| `opendomain dotdb <keyword> [--tlds]` | Exact-match cross-TLD availability and taken count across major extensions | DotDB (\$13–\$100/mo) |
+| `opendomain dotdb <word> [--all\|--fast\|--tlds]` | Scans ~2,519 IANA + Mozilla PSL extensions + domain hacks with canary wildcards, Spec 5 reserved, and targeted RDAP confirmation | DotDB (\$13–\$100/mo) |
+| `opendomain aftermarket <domain>` / `market` | Live USD prices from Afternic (GoDaddy/Dan) & Sedo + passive footprints across 15 marketplaces + lander price guard | Manual marketplace lookups |
+| `opendomain rdap <domain>` / `whois` | Cached IANA RDAP bootstrap + anti-trap WHOIS fallback, normalized EPP codes, 8-phase lifecycle & drop window | `whois`, WhoisXML, DomainIQ |
+| `opendomain phase <domain>` / `status` | 8-phase lifecycle (`Available`, `Active`, `Expiring soon`, `Expired`, `Redemption`, `Pending delete`, `Hold`, `Reserved`) + ICANN gTLD drop dates | Drop-catch monitors |
+| `opendomain site <domain>` | Classifies registered domains into `active`, `parked`, `for-sale`, or `inactive` with plain-English reason | Site status checkers |
+| `opendomain hosting <domain>` | Hosting provider, CDN/proxy & origin masking, Team Cymru ASN via DoH, direct RIR RDAP, DNS & Email providers | WhoIsHostingThis, ASN lookups |
+| `opendomain reserved <domain>` | Offline ICANN Specification 5 reserved-name rule checker (ICANN labels, `xx--`, 1/2-char gTLDs, 200+ countries/ISO-3) | Registry rule lookups |
+| `opendomain check <d1> [d2 ...]` | Bulk availability & Spec 5 reservation checker | InstantDomainSearch, Domainr |
 | `opendomain tld <tld>` | Registry operator, RDAP/WHOIS hosts, IDN/DNSSEC support, redemption & drop windows | IANA manual lookup |
 
 ### 2. DNS & Networking Diagnostics (Zero API Key)
 | Command | What It Does | Replaces |
 |---|---|---|
 | `opendomain dns <domain> [TYPE] [--resolver]` | DoH client (Cloudflare, Google, Quad9, AdGuard, AliDNS, DNS.SB) with DNSSEC AD flag | `dig`, `nslookup`, `doggo` |
-| `opendomain prop <domain> [TYPE]` | Global multi-resolver DNS propagation & consistency check | DNSChecker, WhatsMyDNS |
+| `opendomain prop <domain> [TYPE]` | Concurrent 6-resolver global propagation with `/24` IPv4 & `/48` IPv6 load-balancer pool matching | DNSChecker, WhatsMyDNS |
 | `opendomain diff <domain> [resA] [resB]` | Diff A/AAAA/CNAME/MX/NS/TXT/CAA records between two resolvers | Manual migration checks |
-| `opendomain ip <ip-or-domain>` / `ptr` / `asn` | IPv4 resolution, reverse PTR, RDAP ASN/Org/Country/CIDR range | ViewDNS, `asn` |
+| `opendomain ip <ip-or-domain>` / `ptr` / `asn` | IPv4 resolution, reverse PTR, Team Cymru ASN/Org/Country & BGP prefix | ViewDNS, `asn` |
 | `opendomain zone <file.zone>` | BIND zone file syntax & RFC 1034 apex CNAME validator | `named-checkzone` |
 
 ### 3. Email & Deliverability Security (Zero API Key)
@@ -127,12 +161,13 @@ Every command supports **`--json`** for clean scripting and agent pipelines.
 | `opendomain web <domain>` | Redirect chain, TTFB, 6 security headers, parked/for-sale/live detector, tech stack, `robots.txt`/`sitemap.xml`/`llms.txt`/`security.txt` | Web-Check, HTTP header tools |
 | `opendomain subs <domain> [--limit]` | Passive subdomain discovery via Certificate Transparency (`crt.sh`) | SecurityTrails, `subfinder` |
 | `opendomain archive <domain>` | Wayback Machine CDX snapshot timeline & spam-keyword risk scoring | SpamZilla (\$37/mo) |
-| `opendomain twist <domain> [--limit]` | Native typosquatting, homoglyph, omission, transposition, and TLD-swap permutator | `dnstwist` |
+| `opendomain twist <domain> [--limit] [--check]` | Native typosquatting, homoglyph, omission, transposition, and TLD-swap permutator with optional live registration check | `dnstwist` |
 
-### 5. Offline Utilities, Drift Watch & Stateless Dev-DNS (Zero API Key)
+### 5. Local Console, Offline Utilities, Drift Watch & Dev-DNS (Zero API Key)
 | Command | What It Does | Replaces |
 |---|---|---|
-| `opendomain psl <domain>` | Public Suffix List (`eTLD+1`) splitter with multi-part ccTLD support (`.co.id`, `.co.uk`, `.com.au`, etc.) | Online PSL parsers |
+| `opendomain serve [--port 4825] [--web ./web]` | Native Blood HTTP server serving the Arterial Blood console + `/v1/*` JSON API locally | Local multi-service dashboards |
+| `opendomain psl <domain>` | Public Suffix List (`eTLD+1`) splitter with multi-part ccTLD support | Online PSL parsers |
 | `opendomain punycode <domain>` / `idn` | Pure-Blood RFC 3492 Unicode <-> ASCII (`xn--`) IDN converter | Online Punycode tools |
 | `opendomain cidr <ip/prefix>` | IPv4 CIDR network, broadcast, netmask, wildcard, host range, and RFC scope calculator | Online subnet calculators |
 | `opendomain hack <word>` | Domain hack generator matching 80+ real TLDs | Domainr hacks |
@@ -150,7 +185,7 @@ Every command supports **`--json`** for clean scripting and agent pipelines.
 
 ---
 
-## Native MCP Server
+## Native MCP Server (22 Tools)
 
 Open-Domain ships with a native stdio MCP server powered by Blood's first-party `pkg/mcp`. Add it to **OpenCode**, **Claude Code**, **Cursor**, or **Antigravity**:
 
@@ -168,7 +203,7 @@ Open-Domain ships with a native stdio MCP server powered by Blood's first-party 
 }
 ```
 
-All 15 core MCP tools work immediately without any API key; setting `EXA_API_KEY` enables `domain_intel_exa`.
+All 21 core MCP tools work immediately without any API key; setting `EXA_API_KEY` enables `domain_intel_exa`.
 
 ---
 
@@ -180,26 +215,32 @@ open-domain/
 ├── package.lock                  # Reproducible dependency lockfile
 ├── SKILL.md                      # Drop-in agent skill
 ├── src/
-│   ├── main.blood                # CLI router, human formatting, and --json output
+│   ├── main.blood                # CLI router, wall clock, human formatting, and --json output
 │   ├── types.blood               # @derive(std.Json) structured output schemas
 │   ├── core.blood                # Pure zero-I/O primitives (PSL, RFC 3492 Punycode, CIDR, twist, hacks, SPF/DMARC, zone, TLD catalog)
-│   ├── dns.blood                 # DoH client, global propagation, resolver diff, PTR, wildcard check
-│   ├── rdap.blood                # IANA RDAP + TCP port 43 WHOIS fallback, bulk checker, DotDB matrix
+│   ├── reserved.blood            # ICANN Specification 5 reserved-name detector
+│   ├── dotdb.blood               # Calibrated ~2,519-extension DotDB scanner (IANA + PSL + canaries + RDAP)
+│   ├── rdap.blood                # Cached IANA RDAP bootstrap, anti-trap WHOIS, EPP normalizer & 8-phase drop estimator
+│   ├── aftermarket.blood         # Live Afternic/Sedo USD pricing + 15-marketplace passive footprint detector
+│   ├── hosting.blood             # Hosting/CDN/origin masking + Team Cymru DoH ASN + direct RIR RDAP + DNS/Mail providers
+│   ├── site.blood                # Site status classifier (active / parked / for-sale / inactive + why)
+│   ├── dns.blood                 # DoH client, concurrent /24-aware propagation, resolver diff, PTR, wildcard
 │   ├── mail.blood                # MX, SPF 10-lookup, DMARC, 10-selector DKIM, MTA-STS, TLS-RPT, BIMI, RBL
-│   ├── web.blood                 # Redirects, TTFB, security headers, parked/live, crt.sh, Wayback CDX, IP/ASN, 360 audit
+│   ├── web.blood                 # Redirects, TTFB, security headers, crt.sh, Wayback CDX, IP/ASN, 360 audit
+│   ├── serve.blood               # Native Blood HTTP server serving web/ + /v1/* JSON API
 │   ├── devdns.blood              # Pure-Blood stateless wildcard-IP DNS wire codec + UDP server
 │   ├── watch.blood               # Local snapshot store & drift diffing (std.sys.Fs / MemFs)
 │   ├── exa.blood                 # Optional Layer 2 Exa Web Intelligence provider
-│   ├── mcp.blood                 # Native Blood pkg/mcp stdio server (16 tools)
-│   └── opendomain_tests.blood    # Deterministic offline test suite (http.Client.Stub + MemFs)
-└── web/                          # open-domain.com (Blood-ecosystem dark editorial site + live browser playground)
+│   ├── mcp.blood                 # Native Blood pkg/mcp stdio server (22 tools)
+│   └── opendomain_tests.blood    # Deterministic offline test suite (17/17 passing)
+└── web/                          # open-domain.com (Arterial Blood editorial site + live workbench)
 ```
 
 ---
 
 ## Sponsors & Web Search
 
-Open-Domain's default optional web intelligence provider is **[Exa](https://exa.ai/oss)**, integrated natively into Layer 2 (`intel`, `history`, `buyers`, and `domain_intel_exa` MCP tool) while keeping 100% of core domain, DNS, RDAP, WHOIS, mail, web, and dev-DNS functionality free and API-key-free forever.
+Open-Domain's default optional web intelligence provider is **[Exa](https://exa.ai/oss)**, integrated natively into Layer 2 (`intel`, `history`, `buyers`, and `domain_intel_exa` MCP tool) while keeping 100% of core DotDB, aftermarket, hosting, site status, RDAP, WHOIS, DNS, mail, web, local HTTP console, and dev-DNS functionality free and API-key-free forever.
 
 ---
 
