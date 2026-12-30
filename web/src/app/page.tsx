@@ -103,12 +103,19 @@ export default function HomePage() {
               href="https://opendomain.id"
               target="_blank"
               rel="noopener noreferrer"
-              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 border transition shrink-0 ${
+              className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2 py-0.5 border transition shrink-0 ${
                 darkNav
                   ? "border-bone/25 text-bone/80 hover:border-arterial hover:text-bone"
                   : "border-clot/30 text-clot/85 hover:border-clot hover:text-clot"
               }`}
             >
+              <svg className="w-3 h-3 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path d="M4 4H13.5V9H9V13.5H4V4Z" fill="currentColor" />
+                <path d="M28 4V13.5H23V9H18.5V4H28Z" fill="currentColor" />
+                <path d="M28 28H18.5V23H23V18.5H28V28Z" fill="currentColor" />
+                <path d="M4 28V18.5H9V23H13.5V28H4Z" fill="currentColor" />
+                <rect x="13" y="13" width="6" height="6" fill="currentColor" />
+              </svg>
               <span>powered by</span>
               <span className="underline underline-offset-2 font-bold">opendomain.id</span>
               <span aria-hidden="true">↗</span>
@@ -155,8 +162,15 @@ export default function HomePage() {
                 href="https://opendomain.id"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="sm:hidden inline-flex items-center gap-1 border border-clot/40 px-2 py-0.5 text-[11px] normal-case tracking-normal text-clot hover:bg-clot hover:text-bone transition"
+                className="sm:hidden inline-flex items-center gap-1.5 border border-clot/40 px-2 py-0.5 text-[11px] normal-case tracking-normal text-clot hover:bg-clot hover:text-bone transition"
               >
+                <svg className="w-3 h-3 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <path d="M4 4H13.5V9H9V13.5H4V4Z" fill="currentColor" />
+                  <path d="M28 4V13.5H23V9H18.5V4H28Z" fill="currentColor" />
+                  <path d="M28 28H18.5V23H23V18.5H28V28Z" fill="currentColor" />
+                  <path d="M4 28V18.5H9V23H13.5V28H4Z" fill="currentColor" />
+                  <rect x="13" y="13" width="6" height="6" fill="currentColor" />
+                </svg>
                 <span>powered by</span>
                 <span className="underline underline-offset-2 font-bold">opendomain.id</span>
                 <span aria-hidden="true">↗</span>
