@@ -90,13 +90,30 @@ export default function HomePage() {
             : "bg-arterial/95 backdrop-blur-sm border-clot/20 text-clot"
         }`}
       >
-        <div className="max-w-[1280px] mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-4">
-          <a href="#top" className="inline-flex items-center gap-2 font-display text-xl tracking-wide uppercase">
-            <svg className="w-4 h-5 shrink-0" viewBox="0 0 18 24" fill="currentColor" aria-hidden="true">
-              <path d="M9 1C9 1 2 10.2 2 15.2C2 19.3 5.1 22.5 9 22.5C12.9 22.5 16 19.3 16 15.2C16 10.2 9 1 9 1Z" />
-            </svg>
-            <span>OPEN-DOMAIN</span>
-          </a>
+        <div className="max-w-[1280px] mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <a href="#top" className="inline-flex items-center gap-2 font-display text-xl tracking-wide uppercase shrink-0">
+              <svg className="w-4 h-5 shrink-0" viewBox="0 0 18 24" fill="currentColor" aria-hidden="true">
+                <path d="M9 1C9 1 2 10.2 2 15.2C2 19.3 5.1 22.5 9 22.5C12.9 22.5 16 19.3 16 15.2C16 10.2 9 1 9 1Z" />
+              </svg>
+              <span>OPEN-DOMAIN</span>
+            </a>
+
+            <a
+              href="https://opendomain.id"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-mono font-semibold px-2 py-0.5 border transition shrink-0 ${
+                darkNav
+                  ? "border-bone/25 text-bone/80 hover:border-arterial hover:text-bone"
+                  : "border-clot/30 text-clot/85 hover:border-clot hover:text-clot"
+              }`}
+            >
+              <span>powered by</span>
+              <span className="underline underline-offset-2 font-bold">opendomain.id</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
 
           <nav className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-mono font-semibold" aria-label="Primary">
             <a href="#workbench" className="hover:opacity-75 transition">Workbench</a>
@@ -134,6 +151,16 @@ export default function HomePage() {
           <div className="relative z-10 max-w-[1280px] mx-auto px-5 sm:px-8">
             <div className="flex flex-wrap items-center gap-3 text-xs font-mono font-bold tracking-wider uppercase mb-5">
               <span className="bg-clot text-bone px-2.5 py-1">BUILT IN BLOOD 0.0.23</span>
+              <a
+                href="https://opendomain.id"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sm:hidden inline-flex items-center gap-1 border border-clot/40 px-2 py-0.5 text-[11px] normal-case tracking-normal text-clot hover:bg-clot hover:text-bone transition"
+              >
+                <span>powered by</span>
+                <span className="underline underline-offset-2 font-bold">opendomain.id</span>
+                <span aria-hidden="true">↗</span>
+              </a>
               <span className="text-clot/90">108 OPEN-SOURCE TOOLS · 105 ZERO-KEY · MIT LICENSE</span>
             </div>
 
