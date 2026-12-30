@@ -93,14 +93,18 @@ export default function HomePage() {
         <div className="max-w-[1280px] mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-3">
           <div className="inline-flex items-center gap-2.5 sm:gap-3.5 min-w-0">
             <a href="#top" className="inline-flex items-center gap-2 font-display text-xl tracking-wide uppercase shrink-0">
-              <svg className="w-4 h-5 shrink-0" viewBox="0 0 18 24" fill="currentColor" aria-hidden="true">
-                <path d="M9 1C9 1 2 10.2 2 15.2C2 19.3 5.1 22.5 9 22.5C12.9 22.5 16 19.3 16 15.2C16 10.2 9 1 9 1Z" />
+              <svg className="w-5 h-5 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path d="M4 4H13.5V9H9V13.5H4V4Z" fill="currentColor" />
+                <path d="M28 4V13.5H23V9H18.5V4H28Z" fill="currentColor" />
+                <path d="M28 28H18.5V23H23V18.5H28V28Z" fill="currentColor" />
+                <path d="M4 28V18.5H9V23H13.5V28H4Z" fill="currentColor" />
+                <rect x="13" y="13" width="6" height="6" fill="currentColor" />
               </svg>
               <span>OPEN-DOMAIN</span>
             </a>
 
             <a
-              href="https://opendomain.id"
+              href="https://indo.domains"
               target="_blank"
               rel="noopener noreferrer"
               className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold px-2 py-0.5 border transition shrink-0 ${
@@ -109,15 +113,12 @@ export default function HomePage() {
                   : "border-clot/30 text-clot/85 hover:border-clot hover:text-clot"
               }`}
             >
-              <svg className="w-3 h-3 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                <path d="M4 4H13.5V9H9V13.5H4V4Z" fill="currentColor" />
-                <path d="M28 4V13.5H23V9H18.5V4H28Z" fill="currentColor" />
-                <path d="M28 28H18.5V23H23V18.5H28V28Z" fill="currentColor" />
-                <path d="M4 28V18.5H9V23H13.5V28H4Z" fill="currentColor" />
-                <rect x="13" y="13" width="6" height="6" fill="currentColor" />
+              <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect width="32" height="32" rx="7" fill="#15803d" />
+                <circle cx="16" cy="17" r="5" fill="#ffffff" />
               </svg>
               <span>powered by</span>
-              <span className="underline underline-offset-2 font-bold">opendomain.id</span>
+              <span className="underline underline-offset-2 font-bold">indo.domains</span>
               <span aria-hidden="true">↗</span>
             </a>
           </div>
@@ -159,20 +160,17 @@ export default function HomePage() {
             <div className="flex flex-wrap items-center gap-3 text-xs font-mono font-bold tracking-wider uppercase mb-5">
               <span className="bg-clot text-bone px-2.5 py-1">BUILT IN BLOOD 0.0.23</span>
               <a
-                href="https://opendomain.id"
+                href="https://indo.domains"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="sm:hidden inline-flex items-center gap-1.5 border border-clot/40 px-2 py-0.5 text-[11px] normal-case tracking-normal text-clot hover:bg-clot hover:text-bone transition"
               >
-                <svg className="w-3 h-3 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                  <path d="M4 4H13.5V9H9V13.5H4V4Z" fill="currentColor" />
-                  <path d="M28 4V13.5H23V9H18.5V4H28Z" fill="currentColor" />
-                  <path d="M28 28H18.5V23H23V18.5H28V28Z" fill="currentColor" />
-                  <path d="M4 28V18.5H9V23H13.5V28H4Z" fill="currentColor" />
-                  <rect x="13" y="13" width="6" height="6" fill="currentColor" />
+                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <rect width="32" height="32" rx="7" fill="#15803d" />
+                  <circle cx="16" cy="17" r="5" fill="#ffffff" />
                 </svg>
                 <span>powered by</span>
-                <span className="underline underline-offset-2 font-bold">opendomain.id</span>
+                <span className="underline underline-offset-2 font-bold">indo.domains</span>
                 <span aria-hidden="true">↗</span>
               </a>
               <span className="text-clot/90">108 OPEN-SOURCE TOOLS · 105 ZERO-KEY · MIT LICENSE</span>
